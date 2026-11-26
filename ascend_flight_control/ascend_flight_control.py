@@ -340,7 +340,7 @@ class FlightControlApp(tk.Tk):
             "event": 120,
         }
         for col in columns:
-            self.table.heading(col, text=headings[col])
+            self.table.heading(col, text=self.unit_text(headings[col]))
             if "{" in headings[col]:
                 self.unit_labels.append((("heading", col), headings[col]))
             self.table.column(col, width=widths[col], anchor="center", stretch=col in ("action", "event"))
