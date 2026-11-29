@@ -8,17 +8,19 @@ Backup…**) before changing anything, and tell us what goes wrong.
 
 ## New in this version
 
-- **Satellite imagery map.** **Layers ▾ → Satellite imagery (US only)** shows
-  aerial photos under your mission, so you can place waypoints on the real
-  field. The imagery is USDA and USGS orthoimagery from The National Map: it
-  covers the United States only, is sharp to zoom 16, and is enlarged (softer)
-  at zooms 17 and 18. The FAA airspace layers still draw on top of it.
+- **The Waypoint Editor scrolls.** With a loiter waypoint selected, the editor
+  was taller than a laptop screen and hid **Apply Waypoint Changes**, so loiter
+  changes couldn't be saved. The panel now scrolls with a scrollbar, the mouse
+  wheel or the trackpad. Scrolling over the altitude, speed and other boxes
+  scrolls the panel and no longer changes their values.
+- The loiter note and the mission summary now wrap to the panel's width
+  instead of being cut off on the right.
 
-Earlier in this beta: transmitter and receiver USB IDs from pid.codes in the RC
-Configurator, dragging waypoints on the map, survey grids that take photos by
-distance (with Camera settings), FAA map layers (VFR sectional chart, TFRs, UAS
-Facility Map, airspace), and the map opening at your location or a saved map
-home.
+Earlier in this beta: a satellite imagery base map (US only), transmitter and
+receiver USB IDs from pid.codes in the RC Configurator, dragging waypoints on
+the map, survey grids that take photos by distance (with Camera settings), FAA
+map layers (VFR sectional chart, TFRs, UAS Facility Map, airspace), and the map
+opening at your location or a saved map home.
 
 ## Download
 

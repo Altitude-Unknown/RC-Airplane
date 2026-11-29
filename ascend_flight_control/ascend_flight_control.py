@@ -64,7 +64,7 @@ from app_settings import load_setting, save_setting
 from mission_mavlink import NAV_COMMANDS
 from units import ALT_NAMES, PRESETS, SPEED_NAMES, VSPEED_NAMES, Units
 from version import APP_VERSION
-from params_view import AllParamsTab, ParamStore, SettingsTab, load_metadata, setup_styles
+from params_view import AllParamsTab, ParamStore, ScrollFrame, SettingsTab, load_metadata, setup_styles
 from mission_schema import (
     ACTION_TYPES,
     EVENT_TYPES,
@@ -97,6 +97,11 @@ def app_dir() -> Path:
             return Path.home() / "AppData" / "Local" / APP_TITLE
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent
+
+
+def wrap_to_width(label):
+    """Re-wrap a label's text to the width it is given, so a narrow panel doesn't clip it."""
+    label.bind("<Configure>", lambda e: label.configure(wraplength=max(e.width - 4, 120)))
 
 
 class FlightControlApp(tk.Tk):
@@ -262,7 +267,7 @@ class FlightControlApp(tk.Tk):
         panes.pack(fill="both", expand=True, pady=(10, 0))
 
         left = ttk.Panedwindow(panes, orient="vertical")
-        right = ttk.Frame(panes, style="Panel.TFrame", padding=12)
+        right = ttk.Frame(panes, style="Panel.TFrame")
         panes.add(left, weight=3)
         panes.add(right, weight=1)
 
@@ -275,7 +280,14 @@ class FlightControlApp(tk.Tk):
         self.after(150, lambda: left.sashpos(0, int(left.winfo_height() * 0.7)))
 
         self.build_table(table_area)
-        self.build_editor(right)
+        # The editor scrolls: with the Loiter options showing it is taller than
+        # a laptop screen, which hid "Apply Waypoint Changes".
+        self.editor_scroll = ScrollFrame(right, bg="#ffffff")
+        self.editor_scroll.pack(fill="both", expand=True)
+        editor = ttk.Frame(self.editor_scroll.body, style="Panel.TFrame", padding=12)
+        editor.pack(fill="both", expand=True)
+        self.build_editor(editor)
+        self.bind_editor_wheel(self.editor_scroll)
 
     def build_table(self, parent):
         top = ttk.Frame(parent)
@@ -352,7 +364,9 @@ class FlightControlApp(tk.Tk):
         summary = ttk.LabelFrame(parent, text="Summary", padding=10)
         summary.pack(fill="both", expand=True, pady=(12, 0))
         self.summary_var = tk.StringVar(value="")
-        ttk.Label(summary, textvariable=self.summary_var, style="Panel.TLabel", justify="left", wraplength=330).pack(anchor="nw", fill="x")
+        summary_label = ttk.Label(summary, textvariable=self.summary_var, style="Panel.TLabel", justify="left", wraplength=330)
+        summary_label.pack(anchor="nw", fill="x")
+        wrap_to_width(summary_label)
         self.refresh_summary()
 
     # -- map start position: saved map home, else the computer's location -----------
@@ -525,6 +539,7 @@ class FlightControlApp(tk.Tk):
         self.loiter_hint = ttk.Label(box, textvariable=self.loiter_hint_var, style="Muted.TLabel",
                                      wraplength=280, justify="left")
         self.loiter_hint.pack(fill="x", pady=(4, 0))
+        wrap_to_width(self.loiter_hint)
 
     def default_loiter_radius(self) -> tuple[int, str]:
         """The FC's default loiter radius and where it came from."""
@@ -564,6 +579,28 @@ class FlightControlApp(tk.Tk):
             if mode == "forever":
                 hint += " Circles until you change the flight mode."
             self.loiter_hint_var.set(hint)
+
+    def bind_editor_wheel(self, widget):
+        """Make the mouse wheel scroll the editor anywhere over it.
+
+        The wheel would otherwise change a spinbox or combobox value as the
+        pointer passed over it (an altitude could change unseen), so every
+        widget in the editor scrolls the panel and stops there.
+        """
+        def on_wheel(event):
+            self.editor_scroll._on_wheel(event)
+            return "break"
+
+        def on_linux_wheel(event, step):
+            if self.editor_scroll.canvas.yview() != (0.0, 1.0):
+                self.editor_scroll.canvas.yview_scroll(step, "units")
+            return "break"
+
+        widget.bind("<MouseWheel>", on_wheel)
+        widget.bind("<Button-4>", lambda e: on_linux_wheel(e, -1))
+        widget.bind("<Button-5>", lambda e: on_linux_wheel(e, 1))
+        for child in widget.winfo_children():
+            self.bind_editor_wheel(child)
 
     def form_entry(self, parent, label, variable):
         row = ttk.Frame(parent)
