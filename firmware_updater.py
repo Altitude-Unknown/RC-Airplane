@@ -730,7 +730,7 @@ def flash_blank_flight_controller(images, progress=None, wait=90, timeout=45, pr
     raise FirmwareUpdateError(
         "The bootloader is installed, but the flight controller did not reconnect. Press its RESET "
         "button (or unplug and reconnect its USB), click Refresh Ports, select the flight controller, "
-        "and click Update again to write ArduPlane.")
+        "and flash again to write ArduPlane.")
 
 
 def flash_esp32(image, port, offset="0x0", progress=None):

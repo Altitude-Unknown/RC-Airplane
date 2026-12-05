@@ -12,7 +12,7 @@ configurator now does the whole job:
    **RESET**, then release **BOOT**.
 2. In **Firmware Update**, choose **Flight controller (ArduPlane)**, click
    **Check GitHub**, then **Refresh Ports**.
-3. Choose **Blank flight controller (STM32 USB DFU)** and click **Update**.
+3. Choose **Blank flight controller (STM32 USB DFU)** and click **Download and Flash Latest**.
 4. When the status line asks, press **RESET** once (don't hold BOOT). The
    configurator then writes ArduPlane.
 

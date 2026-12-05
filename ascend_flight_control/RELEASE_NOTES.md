@@ -11,7 +11,7 @@ Backup…**) before changing anything, and tell us what goes wrong.
 - **Flash a blank flight controller.** The **RC Configurator** tab can now
   set up a newly built ASCEND FC whose chip is still blank. Hold **BOOT** and
   press **RESET**, choose **Blank flight controller (STM32 USB DFU)** as the
-  flight controller port, and click **Update**. It writes the bootloader,
+  flight controller port, and click **Download and Flash Latest**. It writes the bootloader,
   asks you to press **RESET** once, then writes ArduPlane. It writes nothing
   if the chip already has firmware. On Windows, the "STM32 BOOTLOADER" device
   needs the WinUSB driver once (install it with Zadig).
