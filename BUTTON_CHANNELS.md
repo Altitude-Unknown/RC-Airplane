@@ -134,8 +134,6 @@ included in the configurator's standard Receiver download.
 - Standalone receiver update enables D21/D20 servo outputs.
 - `rx_pixhawk_crsf` maps switch states to CRSF channels 5 and 6. It now rejects
   unbound packets as well as mismatched bind codes.
-- The legacy `tx_firmware` sketch also supports these two button inputs, but
-  does not implement the V3 ESP buddy link.
 
 The LoRa control packet remains 13 bytes and the existing buddy packet layout
 is unchanged. `aux_flags` bit 7 marks this encoding; bits 4, 5 and 6 are CH5,

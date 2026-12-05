@@ -5,7 +5,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 PRODUCTION_SOURCES = (
     ROOT / "PCB/TxV3/TxV3_Full_M0/flight_core.h",
-    ROOT / "tx_firmware/tx_firmware.ino",
 )
 PRODUCTION_RECEIVER = ROOT / "rx_firmware/rx_firmware.ino"
 

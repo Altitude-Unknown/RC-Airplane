@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parent
 
 class AircraftMixTests(unittest.TestCase):
     def test_production_mixers(self):
-        for folder in ('tx_firmware', 'PCB/TxV3/TxV3_Full_M0'):
+        for folder in ('PCB/TxV3/TxV3_Full_M0',):
             header = (ROOT/folder/'tx_config.h').read_text()
             structs = header[header.index('// 32-byte header'):header.index('namespace TXCF')]
             source = (ROOT/folder/'tx_config.cpp').read_text()

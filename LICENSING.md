@@ -5,7 +5,7 @@ This repository is open source and open hardware.
 | What | License | File |
 | --- | --- | --- |
 | Software and firmware (transmitter, receiver, RC Configurator, ASCEND Flight Control, tools, tests) | MIT | [LICENSE](LICENSE) |
-| Hardware designs (schematics, PCB layouts, Gerbers, and their PDFs, for example `PCB/`, `Transmitter*.pdf`, `Rx-*.pdf`, `Receiver-*.pdf`, `Sensor-Module*.pdf`) | CERN Open Hardware Licence v2 – Permissive (CERN-OHL-P-2.0) | [LICENSE-HARDWARE](LICENSE-HARDWARE) |
+| Hardware designs (the transmitter and receiver schematics in `hardware/`) | CERN Open Hardware Licence v2 – Permissive (CERN-OHL-P-2.0) | [LICENSE-HARDWARE](LICENSE-HARDWARE) |
 
 Copyright (c) 2026 Altitude Unknown, except as noted below.
 
@@ -13,12 +13,12 @@ Copyright (c) 2026 Altitude Unknown, except as noted below.
 
 These keep the licenses of the projects they come from:
 
-- **`ArduPilot-PCB/`**: ArduPilot source files, board definitions (`hwdef`),
-  drivers, and firmware builds (`.apj`, `.bin`, `.hex`) for the flight
-  controller are ArduPilot code, licensed under the
-  [GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.html) (each source file says
-  so in its header). The flight controller PCB designs are under CERN-OHL-P-2.0
-  like the other hardware.
+- **`flight_controller_firmware/`**: the ArduPlane images (`.apj`) and the
+  bootloader (`.bin`) for the ASCEND flight controller are builds of ArduPilot,
+  licensed under the [GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.html).
+  Their source is Altitude Unknown's ArduPilot fork,
+  <https://github.com/mwalach76/ardupilot>; each board's `provenance.json`
+  gives the exact commit.
 - **`ardupilot_uploader.py`**: based on the PX4 firmware uploader; BSD 3-Clause
   license (in the file).
 

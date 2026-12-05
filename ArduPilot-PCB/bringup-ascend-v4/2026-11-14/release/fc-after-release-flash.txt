@@ -1,2 +1,0 @@
-armed False mode 0
-git 02d6a7b9 board 0xfe450000
