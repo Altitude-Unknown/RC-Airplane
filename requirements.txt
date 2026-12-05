@@ -4,3 +4,5 @@ certifi>=2024.2.2
 Pillow>=10,<13
 pymavlink>=2.4.40
 tkintermapview>=1.29,<2
+pyusb>=1.2,<2
+libusb-package>=1.0.26,<2

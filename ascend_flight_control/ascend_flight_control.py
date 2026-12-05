@@ -1455,6 +1455,14 @@ def self_test() -> int:
         problems.append("parameter metadata missing")
     if app.configurator is None:
         problems.append(f"RC Configurator missing: {RC_CONFIGURATOR_ERROR}")
+    try:
+        # Blank flight controllers: the bundled bootloader and libusb for USB DFU.
+        import firmware_updater
+        import stm32_dfu
+        firmware_updater._bundled_bootloader(65093)
+        stm32_dfu._backend()
+    except Exception as exc:
+        problems.append(f"blank flight controller support: {exc}")
     if sys.platform == "darwin" and not app.mission_map.pinch_enabled:
         problems.append("macOS native helper (native/libascend_mac.dylib) missing")
     if sys.platform == "darwin":

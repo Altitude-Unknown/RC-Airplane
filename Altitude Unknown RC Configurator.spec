@@ -2,14 +2,19 @@
 from PyInstaller.utils.hooks import collect_all
 
 esptool_datas, esptool_binaries, esptool_hiddenimports = collect_all('esptool')
+# libusb for writing the bootloader to a blank flight controller over USB DFU
+usb_datas, usb_binaries, usb_hiddenimports = collect_all('libusb_package')
+usb_hiddenimports += ['usb.backend.libusb1']
 
 
 a = Analysis(
     ['fram_gui_models.py'],
     pathex=[],
-    binaries=esptool_binaries + [('tools/bossac', 'tools')],
-    datas=esptool_datas + [('assets/altitude_unknown_icon.png', 'assets')],
-    hiddenimports=esptool_hiddenimports,
+    binaries=esptool_binaries + usb_binaries + [('tools/bossac', 'tools')],
+    datas=esptool_datas + usb_datas + [('assets/altitude_unknown_icon.png', 'assets'),
+                                     ('flight_controller_firmware/ASCENDFCRev2/ASCENDFCRev2_bl.bin',
+                                      'flight_controller_firmware/ASCENDFCRev2')],
+    hiddenimports=esptool_hiddenimports + usb_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

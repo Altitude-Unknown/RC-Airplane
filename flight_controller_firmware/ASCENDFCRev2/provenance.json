@@ -7,5 +7,12 @@
   "built": "2026-11-19",
   "build": "Clean worktree at source_commit; ./waf configure --board ASCENDFCRev2 && ./waf plane; arm-none-eabi-gcc 10-2020-q4-major",
   "sha256": "460c03f26a6ad58caf024e9d56133b86008a6097393b4ec123b821dcb3ed1c1b",
-  "notes": "ASCEND FC V4 (board target ASCENDFCRev2). Same source as the 2026-11-14 release (02d6a7b964) plus one board default: RC6_OPTION 16, so CH6 (transmitter D7 button, Channel 6 toggle) selects AUTO and CH6 low returns to the CH5 mode (FBWA/MANUAL). Onboard u-blox GPS over I2C with EKF3; GPS readiness LED; Bind trim-save (RC7_OPTION 155); flight-tested airplane setup in the board defaults. Build verified: board_id 65093 and RC6_OPTION 16 present in processed_defaults.parm. Not yet flashed to hardware."
+  "notes": "ASCEND FC V4 (board target ASCENDFCRev2). Same source as the 2026-11-14 release (02d6a7b964) plus one board default: RC6_OPTION 16, so CH6 (transmitter D7 button, Channel 6 toggle) selects AUTO and CH6 low returns to the CH5 mode (FBWA/MANUAL). Onboard u-blox GPS over I2C with EKF3; GPS readiness LED; Bind trim-save (RC7_OPTION 155); flight-tested airplane setup in the board defaults. Build verified: board_id 65093 and RC6_OPTION 16 present in processed_defaults.parm. Not yet flashed to hardware.",
+  "bootloader": {
+    "file": "ASCENDFCRev2_bl.bin",
+    "source_commit": "25c94416c5895c3b650b5a61fb90cdd8f3de5be5",
+    "source_path": "Tools/bootloaders/ASCENDFCRev2_bl.bin (also on branch ascend-airplane-release)",
+    "sha256": "9f2c2c27f7d328e4742f8efec2105058aa7826fdad6207bcf92a5c9e301f8286",
+    "notes": "Bundled in the configurator and written over the STM32's USB DFU mode to a blank board, before the .apj. Written with dfu-util to the 2026-11-19 board and the 2026-12-04 board, both of which then took the release .apj."
+  }
 }

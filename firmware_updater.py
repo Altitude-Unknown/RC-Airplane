@@ -658,6 +658,81 @@ def flash_flight_controller(images, port, progress=None, timeout=45):
         "reconnect it, and try again.")
 
 
+# A blank flight controller has no ArduPilot bootloader yet; it appears as the
+# STM32's own USB DFU device. These bootloaders are bundled with the app and
+# written over DFU, keyed by the board ID they report once running.
+BLANK_FC_PORT = "stm32-dfu"
+FC_BOOTLOADERS = {
+    65093: ("flight_controller_firmware/ASCENDFCRev2/ASCENDFCRev2_bl.bin",
+            "9f2c2c27f7d328e4742f8efec2105058aa7826fdad6207bcf92a5c9e301f8286"),
+}
+
+
+def blank_flight_controller_count():
+    """Number of connected STM32s in their built-in USB DFU mode (blank boards)."""
+    try:
+        import stm32_dfu
+        return len(stm32_dfu.find_devices())
+    except Exception:
+        return 0
+
+
+def _bundled_bootloader(board_id):
+    relative, checksum = FC_BOOTLOADERS[board_id]
+    path = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / relative
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise FirmwareUpdateError(f"The bundled bootloader is missing ({relative}). "
+                                  "Reinstall the configurator.") from exc
+    if hashlib.sha256(data).hexdigest() != checksum:
+        raise FirmwareUpdateError("The bundled bootloader failed its checksum. Reinstall the configurator.")
+    return data
+
+
+def flash_blank_flight_controller(images, progress=None, wait=90, timeout=45, prompt_after=3):
+    """Install the ArduPilot bootloader on a blank flight controller over USB DFU,
+    then write the ArduPlane image for it.
+
+    images maps board_id -> .apj path, as for flash_flight_controller. Only a
+    board whose bootloader is bundled here, and whose image is in images, is
+    written; the STM32 must be blank where the bootloader goes.
+    """
+    import stm32_dfu
+    board_ids = [board_id for board_id in FC_BOOTLOADERS if board_id in images]
+    if not board_ids:
+        raise FirmwareUpdateError("This firmware is not for a board whose bootloader the configurator "
+                                  "can install. Nothing was written.")
+    board_id = board_ids[0]
+    bootloader = _bundled_bootloader(board_id)
+    before = {item.device for item in flight_controller_ports()}
+    try:
+        stm32_dfu.install_bootloader(bootloader, progress=progress)
+    except stm32_dfu.DfuError as exc:
+        raise FirmwareUpdateError(str(exc)) from exc
+    if progress:
+        progress("Waiting for the flight controller bootloader…")
+    # The STM32 ROM jumps to the new bootloader, but on the ASCEND FC its USB
+    # usually does not come up until the board is reset, so ask for RESET.
+    start = time.monotonic()
+    deadline = start + wait
+    prompted = False
+    while time.monotonic() < deadline:
+        if progress and not prompted and time.monotonic() - start > prompt_after:
+            progress("Bootloader installed. Press the flight controller's RESET button once "
+                     "(don't hold BOOT), or unplug and reconnect its USB.")
+            prompted = True
+        ports = [item.device for item in flight_controller_ports() if item.device not in before]
+        if ports:
+            time.sleep(0.5)  # let the port finish opening
+            return flash_flight_controller({board_id: images[board_id]}, ports[0], progress, timeout)
+        time.sleep(0.25)
+    raise FirmwareUpdateError(
+        "The bootloader is installed, but the flight controller did not reconnect. Press its RESET "
+        "button (or unplug and reconnect its USB), click Refresh Ports, select the flight controller, "
+        "and click Update again to write ArduPlane.")
+
+
 def flash_esp32(image, port, offset="0x0", progress=None):
     """Flash a merged ESP32-C3 image through esptool's supported CLI entry point."""
     if not port:

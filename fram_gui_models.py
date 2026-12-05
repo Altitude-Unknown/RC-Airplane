@@ -1079,7 +1079,8 @@ class ConfiguratorFrame(ttk.Frame):
         ttk.Label(
             fc_port_frame,
             text=("Only ArduPilot flight controllers are listed. The board's own bootloader "
-                  "reports which board it is, and only firmware built for that board is written."),
+                  "reports which board it is, and only firmware built for that board is written. "
+                  "A newly built board with a blank chip is listed as a blank flight controller."),
             style="Muted.TLabel", wraplength=850, justify="left").pack(anchor="w", pady=(8, 0))
 
         guide = ttk.LabelFrame(content, text="Connection guide", padding=14)
@@ -1192,7 +1193,10 @@ class ConfiguratorFrame(ttk.Frame):
             "Flight controller: remove the propeller, connect the flight controller's USB port and "
             "select it above. The configurator restarts it into its bootloader, checks which board "
             "it is, and writes the matching ArduPlane firmware. Parameters and calibrations are "
-            "kept. Afterward, check the sensors, controls and failsafe before flight." + boards)
+            "kept. Afterward, check the sensors, controls and failsafe before flight.\n\n"
+            "Newly built board: hold BOOT and press RESET, then click Refresh Ports and choose "
+            "\"Blank flight controller\". The configurator installs the bootloader first; press "
+            "RESET once when asked, and it then writes ArduPlane." + boards)
         if target == "tx_both": guide = samd + "\n\n" + esp
         elif target == "tx_esp32c3": guide = esp
         elif target == "receiver_samd21": guide = receiver
@@ -1267,12 +1271,21 @@ class ConfiguratorFrame(ttk.Frame):
                 "Firmware update",
                 "Connect the flight controller's USB port, click Refresh Ports, and select it.")
             return
+        blank = fc_port == firmware_updater.BLANK_FC_PORT
+        if blank:
+            intro = ("Disconnect the flight battery and connect only this one flight controller. Do not "
+                     "unplug USB while it is being written.\n\nThis is a blank flight controller. The "
+                     "configurator first installs the ASCEND FC V4 bootloader, then writes ArduPlane. "
+                     "Use this only on an ASCEND FC V4 (Rev.2) board: a board that already has "
+                     "firmware is refused.")
+        else:
+            intro = ("Remove the propeller and disconnect the flight battery. Do not unplug USB while "
+                     "the flight controller is being written.\n\nThe flight controller restarts into its "
+                     "bootloader, and only firmware built for that exact board is written. Parameters and "
+                     "calibrations are kept.")
         if not messagebox.askyesno(
                 "Confirm flight controller update",
-                "Remove the propeller and disconnect the flight battery. Do not unplug USB while "
-                "the flight controller is being written.\n\nThe flight controller restarts into its "
-                "bootloader, and only firmware built for that exact board is written. Parameters and "
-                "calibrations are kept." +
+                intro +
                 (self._local_firmware_confirmation() + "\n\nFlash this file?" if local else
                  "\n\nContinue with the latest verified firmware?")):
             return
@@ -1292,11 +1305,16 @@ class ConfiguratorFrame(ttk.Frame):
                 if info["sha256"] != local["sha256"]:
                     raise firmware_updater.FirmwareUpdateError(
                         "The firmware file changed after it was chosen. Choose it again. Nothing was flashed.")
+                if blank:
+                    return firmware_updater.flash_blank_flight_controller(
+                        {info["board_id"]: info["path"]}, progress)
                 progress("Restarting the flight controller into its bootloader…")
                 return firmware_updater.flash_flight_controller(
                     {info["board_id"]: info["path"]}, fc_port, progress)
             images = firmware_updater.download_flight_controller_firmware(release)
             try:
+                if blank:
+                    return firmware_updater.flash_blank_flight_controller(images, progress)
                 progress("Restarting the flight controller into its bootloader…")
                 return firmware_updater.flash_flight_controller(images, fc_port, progress)
             finally:
@@ -1703,6 +1721,10 @@ class ConfiguratorFrame(ttk.Frame):
                 name = port.product or port.description or "ArduPilot"
                 label = f"{name} — {port.device}"
                 self.firmware_fc_port_devices[label] = port.device
+                fc_labels.append(label)
+            if firmware_updater.blank_flight_controller_count():
+                label = "Blank flight controller (STM32 USB DFU) — install bootloader first"
+                self.firmware_fc_port_devices[label] = firmware_updater.BLANK_FC_PORT
                 fc_labels.append(label)
             self.firmware_fc_port_cmb["values"] = fc_labels
             if fc_labels and self.firmware_fc_port_var.get() not in fc_labels:
