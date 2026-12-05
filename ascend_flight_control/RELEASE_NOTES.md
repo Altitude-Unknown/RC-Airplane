@@ -8,15 +8,15 @@ Backup…**) before changing anything, and tell us what goes wrong.
 
 ## New in this version
 
-- **The Waypoint Editor scrolls.** With a loiter waypoint selected, the editor
-  was taller than a laptop screen and hid **Apply Waypoint Changes**, so loiter
-  changes couldn't be saved. The panel now scrolls with a scrollbar, the mouse
-  wheel or the trackpad. Scrolling over the altitude, speed and other boxes
-  scrolls the panel and no longer changes their values.
-- The loiter note and the mission summary now wrap to the panel's width
-  instead of being cut off on the right.
+- **Flash a blank flight controller.** The **RC Configurator** tab can now
+  set up a newly built ASCEND FC whose chip is still blank. Hold **BOOT** and
+  press **RESET**, choose **Blank flight controller (STM32 USB DFU)** as the
+  flight controller port, and click **Update**. It writes the bootloader,
+  asks you to press **RESET** once, then writes ArduPlane. It writes nothing
+  if the chip already has firmware. On Windows, the "STM32 BOOTLOADER" device
+  needs the WinUSB driver once (install it with Zadig).
 
-Earlier in this beta: a satellite imagery base map (US only), transmitter and
+Earlier in this beta: a scrolling Waypoint Editor, a satellite imagery base map (US only), transmitter and
 receiver USB IDs from pid.codes in the RC Configurator, dragging waypoints on
 the map, survey grids that take photos by distance (with Camera settings), FAA
 map layers (VFR sectional chart, TFRs, UAS Facility Map, airspace), and the map

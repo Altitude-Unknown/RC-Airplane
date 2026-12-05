@@ -20,17 +20,22 @@ IS_WIN = sys.platform == "win32"
 NAME = "ASCEND Flight Control"
 
 esptool_datas, esptool_binaries, esptool_hiddenimports = collect_all("esptool")
+# libusb for writing the bootloader to a blank flight controller over USB DFU
+usb_datas, usb_binaries, usb_hiddenimports = collect_all("libusb_package")
 bossac = ROOT / "tools" / ("bossac.exe" if IS_WIN else "bossac")
 
-datas = esptool_datas + [
+datas = esptool_datas + usb_datas + [
+    (str(ROOT / "flight_controller_firmware" / "ASCENDFCRev2" / "ASCENDFCRev2_bl.bin"),
+     "flight_controller_firmware/ASCENDFCRev2"),
     (str(ROOT / "assets" / "altitude_unknown_icon.png"), "assets"),
     (str(APP / "param_metadata" / "ArduPlane.json"), "param_metadata"),
 ]
-binaries = esptool_binaries + [(str(bossac), "tools")]
+binaries = esptool_binaries + usb_binaries + [(str(bossac), "tools")]
 if IS_MAC:
     binaries.append((str(APP / "native" / "libascend_mac.dylib"), "native"))  # pinch + location
 
-hiddenimports = esptool_hiddenimports + collect_submodules("tkintermapview") + [
+hiddenimports = esptool_hiddenimports + usb_hiddenimports + collect_submodules("tkintermapview") + [
+    "usb.backend.libusb1", "stm32_dfu",
     # mavutil imports its message definitions at run time, so PyInstaller cannot see them.
     # The default dialect is "all" (it includes ardupilotmega); MAVLINK20=1 selects v20.
     "pymavlink.dialects.v20.all",
