@@ -12,7 +12,7 @@ class ButtonChannelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src=Path(d)/'test.cpp'; exe=Path(d)/'test'
             src.write_text(code)
-            subprocess.run(['c++','-std=c++11','-I',str(ROOT/'tx_firmware'),str(src),'-o',str(exe)],check=True)
+            subprocess.run(['c++','-std=c++11','-I',str(ROOT/'PCB/TxV3/TxV3_Full_M0'),str(src),'-o',str(exe)],check=True)
             subprocess.run([str(exe)],check=True)
 
     def test_codec_and_model_round_trip(self):
@@ -65,8 +65,8 @@ int main(){
  assert(mode(3,0)==0 && mode(12,2)==0);
 }
 ''')
-        original=(ROOT/'tx_firmware/aux_channels.h').read_bytes()
-        for folder in ('PCB/TxV3/TxV3_Full_M0','rx_firmware','rx_pixhawk_crsf'):
+        original=(ROOT/'PCB/TxV3/TxV3_Full_M0/aux_channels.h').read_bytes()
+        for folder in ('rx_firmware','rx_pixhawk_crsf'):
             self.assertEqual(original,(ROOT/folder/'aux_channels.h').read_bytes())
 
     def test_trainer_assignment_and_link_loss_do_not_reassign_button(self):

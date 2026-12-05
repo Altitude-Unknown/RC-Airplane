@@ -23,13 +23,42 @@ dist/
 tools/bossac
 tools/bossac.exe
 
-# Local mode-rate app packages and compiler intermediates; keep validation/images.
-/artifacts/mode-rates-2026-10-18/gui/
-/artifacts/mode-rates-2026-10-18/gui-build/
-/artifacts/mode-rates-2026-10-18/samd/*.elf
-/artifacts/mode-rates-2026-10-18/samd/*.hex
-/artifacts/mode-rates-2026-10-18/samd/*.map
-
-# Published release packages live on GitHub Releases; keep only the notes.
-/artifacts/release-*/*
-!/artifacts/release-*/release-notes.md
+# Development notes, bring-up records, bench sketches and hardware files.
+# Kept on the development machine (and in git history), not published.
+/memory/
+/artifacts/
+/ArduPilot-PCB/
+/Full-Flight-Controller/
+/Transmitter-V3-Mobile-App/
+/rx_V4__firmware/
+/rx_arduplane_sbus/
+/tx_firmware/
+/tests/
+/PCB/RxV4/
+/PCB/TxV3/README.md
+/PCB/TxV3/BUDDY_BOX_FIRMWARE.md
+/PCB/TxV3/TxV3_Basic_Diagnostic/
+/PCB/TxV3/TxV3_Buddy_M0/
+/PCB/TxV3/TxV3_ESP32_Diagnostic/
+/PCB/TxV3/TxV3_ESP_UART_Test/
+/PCB/TxV3/TxV3_M0_ESP_UART_Bridge/
+/PCB/TxV3/TxV3_M0_ESP_UART_Test/
+/Tx_LCD_Test/
+/Tx_Buzzer_Test/
+/Servo_Output_Test/
+/Servo_Hold_Test/
+/Radio_Servo_Hold_Test/
+/Radio_Manual_Pulse_Hold_Test/
+/I2C_Sensor_ID_Test/
+/I2C_Scanner_Test/
+/Buzzer_D0_Loudness_Test/
+/Transmitter-V2-Schematic.pdf
+/Sensor-Module v10.pdf
+/Receiver-V4-Schematic.pdf
+/densityAltitude.pdf
+/CONTROL_SMOOTHNESS_REVIEW.md
+/AGENTS.md
+/diagnose_tx_config.py
+/fram_gui_models.spec
+/test_autolevel.py
+/RxV5PCB/

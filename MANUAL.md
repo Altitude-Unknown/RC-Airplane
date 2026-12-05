@@ -70,7 +70,6 @@ Use the target that matches the processor:
 | V3 M0, `PCB/TxV3/TxV3_Full_M0` | `adafruit:samd:adafruit_feather_m0_express` with the release USB identity flags |
 | V3 ESP32-C3, `PCB/TxV3/TxV3_Buddy_ESP32` | `esp32:esp32:esp32c3`, `CDCOnBoot=cdc` |
 | Receiver, `rx_firmware` | `adafruit:samd:adafruit_feather_m0` |
-| Legacy transmitter, `tx_firmware` | `adafruit:samd:adafruit_feather_m0` |
 
 The locally installed `AltitudeUnknown:samd:altitude_rc_tx_m0` definition is an
 alternative V3 M0 target. The release workflow uses the Adafruit Express target
@@ -80,16 +79,6 @@ Published V3 M0 images use `TxV3_Full_M0`, not the legacy transmitter sketch.
 Use `arduino-cli board list` to identify connected ports. Port names vary by
 computer and OS; do not assume `/dev/cu.usbmodem1101` always identifies the same
 board. The M0 and ESP USB connectors belong to different processors.
-
-## PCB Schematics
-
-Hardware schematic PDFs are kept in this repo for quick reference:
-
-| PCB | Schematic |
-| --- | --- |
-| Transmitter V2 | `Transmitter-V2-Schematic.pdf` |
-| Transmitter V3 | `Transmitter V3.pdf` |
-| Receiver V4 | `Receiver-V4-Schematic.pdf` |
 
 ## Transmitter
 
@@ -279,12 +268,6 @@ to have R19 missing, explaining the silent test despite battery power being
 on. Fit the resistor and repeat the audible test before relying on reminders;
 audible operation was confirmed on 2026-10-19 after fitting 100 ohms, through
 both the command-line test and the Speaker Test tab.
-
-Standalone buzzer test sketch:
-
-```text
-Tx_Buzzer_Test/Tx_Buzzer_Test.ino
-```
 
 ### Transmitter Firmware Flashing
 
@@ -894,9 +877,7 @@ Important commits/tags:
 
 These instructions apply to the custom BOREALISv2Servo flight controller with
 the non-inverted SBUS receiver bridge, not the direct-servo receiver described
-above. Use the matching [new-board setup checklist](ArduPilot-PCB/bringup-v2/servo-enabled/NEW_BOARD_SETUP.md)
-and [GPS-free training preset](ArduPilot-PCB/bringup-v2/servo-enabled/training-no-gps.parm).
-Calibrations, failsafes, servo directions and travel remain aircraft-specific.
+above. Calibrations, failsafes, servo directions and travel remain aircraft-specific.
 
 ### Arming With Flight Trims
 
@@ -1001,13 +982,11 @@ the optional mode-linked rates described above; verify them on hardware first.
 
 Three successful flights were reported on 2026-10-18: smooth FBWA autolevel,
 working MANUAL control and successful repeated mode switching, with limited
-FBWA maneuverability at aileron 30% and elevator 80%
-([notes](memory/2026-10-18-v2-flight-tests.md)). After a new receiver antenna
+FBWA maneuverability at aileron 30% and elevator 80%. After a new receiver antenna
 and insulating the receiver from the FC, five flights on 2026-10-20 went well
 overall, including FBWA recovery from unusual attitudes. FBWA bank and pitch
 authority still felt limited, and the airplane turned left better than right
-in both modes; the cause has not been found
-([notes](memory/2026-10-20-flight-checkpoint.md)). These are pilot reports;
+in both modes; the cause has not been found. These are pilot reports;
 the rate selector was not read back that day.
 
 ### Aircraft Trim And FBWA
@@ -1079,9 +1058,8 @@ and [automatic servo trim](https://ardupilot.org/plane/docs/auto-trim.html).
 
 The ASCEND FC Rev.2 combines an STM32H743 ArduPlane flight controller with a
 built-in SAMD21 + RFM95W receiver. The receiver runs the standard receiver
-firmware and sends SBUS to the FC. Bring-up records:
-[ASCEND Rev.2 bring-up](ArduPilot-PCB/bringup-ascend-rev2/README.md);
-firmware images: [flight controller firmware](flight_controller_firmware/README.md).
+firmware and sends SBUS to the FC. Firmware images:
+[flight controller firmware](flight_controller_firmware/README.md).
 
 **Firmware.** Board `ASCENDFCRev2`, board ID 65093. Outputs 1–4 are throttle,
 aileron, elevator and rudder: the reverse of the BOREALIS V2 order, so never
