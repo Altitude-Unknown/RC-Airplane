@@ -408,7 +408,26 @@ ASCEND ArduPilot boards do). Set `SERIAL2_PROTOCOL=23`; it is the default on
 the ASCEND FC Rev.2.
 
 The receiver's `STATUS` USB reply ends with
-`firmware=rx-v7-pwm-sbus sbus=PB22 sbusFrames=<count>`.
+`firmware=rx-v8-pwm-sbus sbus=PB22 sbusFrames=<count>`.
+
+**Board-test pattern (rx firmware v8 and later).** An **unbound** receiver
+(a new board, or one whose firmware was just updated, which clears the bind)
+sends a fixed SBUS pattern so that a new ASCEND flight controller can be
+checked without a transmitter (see [Board Test](#board-test-for-newly-built-boards)).
+It stops for good once the receiver is bound. The pattern can't arm the
+flight controller: throttle (CH3) is 900 µs, below ArduPlane's throttle
+failsafe level (`THR_FS_VALUE` 950), so ArduPlane stays in radio failsafe and
+reports "PreArm: Radio failsafe on". CH5–CH7 stay low, so it never selects
+AUTO or sends a trim-save. CH8 reports the LoRa radio: 1800 µs if the RFM95W
+answered at startup, 1200 µs if it did not.
+
+| Channel | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| µs | 1300 | 1700 | 900 | 1600 | 1050 | 1100 | 1150 | 1800 / 1200 |
+
+The USB command `SBUSTEST` sends the same pattern for 3 s on demand (for a
+receiver that is already bound); it is refused while a transmitter link is
+live or the receiver is armed.
 
 ### Receiver LED Meanings
 
@@ -813,6 +832,13 @@ selects AUTO, and CH6 low returns to the CH5 mode. Boards that never saved
 team already set it keeps its own value. Transmitter, receiver and
 configurator are unchanged from 2026.11.19.
 
+Release `transmitter-gui-v2026.12.6.1` ships receiver firmware v8: an unbound
+receiver sends the SBUS board-test pattern (it can't arm the flight
+controller; see [the receiver section](#one-receiver-firmware-for-rx-v4-and-the-ascend-flight-controller)),
+and `SBUSTEST` sends it on demand. Use it with
+[the board test](#board-test-for-newly-built-boards). Rebind after updating.
+Transmitter and flight controller firmware are unchanged from 2026.12.4.1.
+
 ### Assigning Instructor or Student Role
 
 With current V3 firmware, only the ESP32-C3 USB cable is needed:
@@ -1130,6 +1156,53 @@ mode (for example AUTOTUNE), arm in MANUAL and then switch.
 The first flight was reported on 2026-11-03. The built-in setup above was
 flown on a V4 board on 2026-11-14 in FBWA and AUTOTUNE (pilot report: smooth
 FBWA levelling, good response).
+
+### Board Test For Newly Built Boards
+
+`fc_board_test.py` checks a newly assembled ASCEND FC on the bench, with no
+transmitter, and lists what to fix:
+
+| Part | Checked |
+| --- | --- |
+| IMU (LSM6DSO32, SPI2) | chip ID, healthy, about 1 g, not rotating |
+| Baro (MS5611, SPI1) | calibration PROM and CRC, plausible pressure and temperature |
+| Compass (MMC5983MA, I2C 0x30) | answers on I2C, plausible field strength |
+| GPS (u-blox, I2C 0x42) | answers on I2C and is detected (a fix is not needed indoors) |
+| I2C1 bus | which addresses answer |
+| Receiver radio (RFM95W) | answered at startup (reported over SBUS CH8) |
+| Receiver → STM32 SBUS | the STM32 reads the receiver's test pattern |
+
+It runs the STM32 on a separate **factory test image**
+(`flight_controller_firmware/ASCENDFCRev2/factory-test.apj`, board
+`ASCENDFCRev2Test`). The flight image stops starting up at the first missing
+sensor and hides the rest; the test image keeps going and also reports why a
+part is missing (raw chip ID, PROM words, I2C scan). It is not for flight and
+the configurator never installs it.
+
+1. Flash the board with the configurator as usual: bootloader, ArduPlane
+   and **Receiver** firmware (2026.12.6.1 or later). Leave the receiver
+   unbound, so it sends the test pattern.
+2. Connect **only the flight controller's USB**. On this board revision the
+   STM32 and receiver USB connectors share VBUS with no diode, so with both
+   cables in, usually only one of them shows up on the computer. Close ASCEND
+   Flight Control and QGroundControl, which hold the port.
+3. From the repository folder, with Python and `pymavlink` and `pyserial`
+   installed, run:
+
+   ```
+   python fc_board_test.py --flash-test
+   ```
+
+4. Fix what it lists and run `python fc_board_test.py` again (the test image
+   stays on between reworks). Keep the board still while it collects data.
+5. When everything passes, run `python fc_board_test.py --flash-release` (or
+   use the configurator's **Download and Flash Latest**), then bind the
+   receiver. Parameters and calibrations are kept across both images.
+
+Each board is named by the first six digits of its STM32 unique ID, printed
+at the top of the report: write it on the board. Every run is logged to
+`board_test_results.csv`, and `python fc_board_test.py --history` lists the
+latest result for every board, marking those that passed as READY.
 
 ## Troubleshooting
 

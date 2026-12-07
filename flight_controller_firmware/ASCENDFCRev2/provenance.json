@@ -14,5 +14,16 @@
     "source_path": "Tools/bootloaders/ASCENDFCRev2_bl.bin (also on branch ascend-airplane-release)",
     "sha256": "9f2c2c27f7d328e4742f8efec2105058aa7826fdad6207bcf92a5c9e301f8286",
     "notes": "Bundled in the configurator and written over the STM32's USB DFU mode to a blank board, before the .apj. Written with dfu-util to the 2026-11-19 board and the 2026-12-04 board, both of which then took the release .apj."
+  },
+  "factory_test": {
+    "file": "factory-test.apj",
+    "board": "ASCENDFCRev2Test",
+    "board_id": 65093,
+    "source_repository": "https://github.com/mwalach76/ardupilot (branch ascend-factory-test)",
+    "source_commit": "e32430f4f6d9100c0a4d15e3da0e0bd9f61b69bd",
+    "built": "2026-12-06",
+    "build": "Clean build at source_commit (./waf distclean; ./waf configure --board ASCENDFCRev2Test && ./waf plane); arm-none-eabi-gcc 10-2020-q4-major",
+    "sha256": "c95561b35422ed63f23376dd5128394a7645955d58023b21fdb44bb56c117cda",
+    "notes": "Bench test image for fc_board_test.py; NOT for flight and never installed by the configurator (the release only packages arduplane.apj). Startup continues without a barometer, sensors keep updating if the IMU fails, and every 5 s it reports the LSM6DSO32 ID, MS5611 PROM and an I2C1 scan. Same source (byte-identical build size) was used on four boards on 2026-12-05/06; it correctly passed working IMU/baro/GPS and reported IMU, baro and compass solder faults."
   }
 }

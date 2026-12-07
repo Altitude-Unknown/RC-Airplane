@@ -1,7 +1,7 @@
 #include "aux_channels.h"
 /*
   ===========================================
-  LoRa RC Receiver (Feather M0 / SAMD21) v7
+  LoRa RC Receiver (Feather M0 / SAMD21) v8
   ===========================================
   - Receives RC packets (RH_RF95) ~100 Hz.
   - Channels: Rudder, Aileron, Elevator, Throttle + flags + seq.
@@ -438,6 +438,14 @@ static void packSbusChannels(const uint16_t channels[SBUS_CHANNEL_COUNT],
 
 // Send one SBUS frame. Flags and footer stay zero: frames are only sent while
 // the link is fresh, and radio loss is signalled by stopping.
+void writeSbusChannels(const uint16_t channels[SBUS_CHANNEL_COUNT]) {
+  uint8_t frame[SBUS_FRAME_SIZE] = {0};
+  frame[0] = 0x0F;
+  packSbusChannels(channels, &frame[1]);
+  sbusSerial.write(frame, sizeof(frame));
+  sbusFrames++;
+}
+
 void sendSbusFrame() {
   uint16_t channels[SBUS_CHANNEL_COUNT];
   const uint16_t neutral = rcMicrosecondsToSbus(RC_MID);
@@ -451,12 +459,7 @@ void sendSbusFrame() {
   channels[5] = rcMicrosecondsToSbus(AuxChannels::pulse(sbusAuxFlags, AuxChannels::CH6));
   // CH7: Bind trim-save pulse from the transmitter (ArduPlane RC7_OPTION 155).
   channels[6] = rcMicrosecondsToSbus(AuxChannels::pulse(sbusAuxFlags, AuxChannels::CH7));
-
-  uint8_t frame[SBUS_FRAME_SIZE] = {0};
-  frame[0] = 0x0F;
-  packSbusChannels(channels, &frame[1]);
-  sbusSerial.write(frame, sizeof(frame));
-  sbusFrames++;
+  writeSbusChannels(channels);
 }
 
 // Return to the locked state and force throttle low.
@@ -464,6 +467,67 @@ void disarmAndLock() {
   armed = false;
   thrLowSince = 0;
   des_t = RC_MIN;
+}
+
+// Board test (fc_board_test.py): a fixed SBUS pattern lets the flight
+// controller's RC input be checked with no transmitter.
+//  - An UNBOUND receiver (new board, or bind cleared by a firmware update)
+//    sends it continuously, so the test needs only the flight controller's
+//    USB cable. It stops for good once the receiver is bound.
+//  - The USB command SBUSTEST sends it for 3 s on demand.
+// Throttle is 900 us, below ArduPlane's THR_FS_VALUE (950): the flight
+// controller stays in throttle failsafe and cannot arm on the test pattern.
+// CH5-CH7 stay low (no mode change to AUTO, no trim-save). CH8 reports the
+// LoRa radio: 1800 = RFM95W answered at startup, 1200 = it did not.
+const int16_t SBUS_TEST_US[7] = {1300, 1700, 900, 1600, 1050, 1100, 1150};
+const uint16_t SBUS_TEST_RADIO_OK_US = 1800;
+const uint16_t SBUS_TEST_RADIO_FAIL_US = 1200;
+const uint32_t SBUS_TEST_DURATION_MS = 3000;
+
+// Like rcMicrosecondsToSbus, without the 1000 us floor (for the 900 us throttle).
+static uint16_t testMicrosecondsToSbus(int16_t us) {
+  return (uint16_t)(200L + ((long)(us - RC_MIN) * 8L) / 5L);
+}
+
+void sendSbusTestFrame() {
+  uint16_t channels[SBUS_CHANNEL_COUNT];
+  const uint16_t neutral = rcMicrosecondsToSbus(RC_MID);
+  for (uint8_t i = 0; i < SBUS_CHANNEL_COUNT; ++i) channels[i] = neutral;
+  for (uint8_t i = 0; i < 7; ++i) channels[i] = testMicrosecondsToSbus(SBUS_TEST_US[i]);
+  channels[7] = rcMicrosecondsToSbus(radioInitialized ? SBUS_TEST_RADIO_OK_US : SBUS_TEST_RADIO_FAIL_US);
+  writeSbusChannels(channels);
+}
+
+// Continuous test pattern while unbound; called from loop() and from the
+// radio-failure loop. Never runs once a bind code is stored or in bind mode.
+void serviceUnboundSbusTest() {
+  static uint32_t lastUs = 0;
+  if (g_bind.magic == BIND_MAGIC || bindMode || bindRestartRequired || haveSbusControl) return;
+  const uint32_t nowUs = micros();
+  if ((uint32_t)(nowUs - lastUs) >= SBUS_FRAME_PERIOD_US) {
+    lastUs = nowUs;
+    sendSbusTestFrame();
+  }
+}
+
+void runSbusTest() {
+  const bool linkLive = haveSbusControl && (millis() - lastRxMs) <= SBUS_LINK_TIMEOUT_MS;
+  if (armed || linkLive) {
+    Serial.println("ERR SBUSTEST transmitter link active");
+    return;
+  }
+  const uint32_t startFrames = sbusFrames;
+  const uint32_t startMs = millis();
+  uint32_t lastUs = micros() - SBUS_FRAME_PERIOD_US;
+  while (millis() - startMs < SBUS_TEST_DURATION_MS) {
+    const uint32_t nowUs = micros();
+    if ((uint32_t)(nowUs - lastUs) >= SBUS_FRAME_PERIOD_US) {
+      lastUs = nowUs;
+      sendSbusTestFrame();
+    }
+  }
+  Serial.print("OK SBUSTEST frames=");
+  Serial.println(sbusFrames - startFrames);
 }
 
 void printUsbStatus() {
@@ -490,7 +554,7 @@ void printUsbStatus() {
   Serial.print(" armed=");
   Serial.print(armed ? "yes" : "no");
   // New fields are appended so existing readers of this line keep working.
-  Serial.print(" firmware=rx-v7-pwm-sbus sbus=PB22 sbusFrames=");
+  Serial.print(" firmware=rx-v8-pwm-sbus sbus=PB22 sbusFrames=");
   Serial.println(sbusFrames);
 }
 
@@ -538,6 +602,8 @@ void serviceUsbBootloaderRequest() {
       command[length] = '\0';
       if (strcmp(command, "STATUS") == 0) {
         printUsbStatus();
+      } else if (strcmp(command, "SBUSTEST") == 0) {
+        runSbusTest();
       } else if (strcmp(command, "BOOTLOADER") == 0) {
         setSafeDesired();
         disarmAndLock();
@@ -668,7 +734,9 @@ void setup() {
     while (1) {
       serviceUsbBootloaderRequest();
       digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));
-      delay(100);
+      // Keep the board-test pattern going (CH8 reports the radio failure).
+      const uint32_t blinkStart = millis();
+      while (millis() - blinkStart < 100) serviceUnboundSbusTest();
     }
   }
 
@@ -825,6 +893,7 @@ void loop() {
     lastSbusFrameUs = nowUs;
     sendSbusFrame();
   }
+  serviceUnboundSbusTest();
 
   // 50 Hz servo tick.
   // Radio packets may arrive faster than this, but servos expect pulses at
