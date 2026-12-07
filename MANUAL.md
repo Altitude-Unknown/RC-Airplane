@@ -111,7 +111,7 @@ board. The M0 and ESP USB connectors belong to different processors.
 | Mode | How to Enter | Behavior |
 | --- | --- | --- |
 | Normal | Power up with throttle low | Sends RC control packets |
-| Safety lock | Power up with throttle high | Sends nothing until reset with throttle low |
+| Safety lock | Power up with throttle high | Sends nothing until reset with throttle low; LED fast-blinks and a two-note warning repeats every 2 s |
 | ESC calibration override | Power up with throttle high and hold D5 / aileron-right trim | Sends throttle immediately for intentional ESC calibration |
 | Bind mode | Hold D9 low at boot | Repeatedly sends bind packets |
 | USB config mode | Hold both D9 and D5 low at boot | No LoRa transmit; desktop GUI can read/write model storage |
@@ -126,7 +126,17 @@ board. The M0 and ESP USB connectors belong to different processors.
 4. Power on receiver.
 5. Move controls and verify surfaces.
 
-If the LED fast-blinks after boot, the transmitter is in throttle safety lock. Lower throttle and reset.
+If the LED fast-blinks after boot **and a falling two-note warning repeats
+every 2 seconds**, the transmitter is in throttle safety lock. Lower throttle
+and reset.
+
+If the LED gives **two short flashes, then a pause**, repeating, with no tone,
+the LoRa radio (RFM95) did not start. The transmitter stops there, in normal
+and bind mode alike, so it cannot bind or fly. USB config mode still works
+because it never starts the radio. This is a
+hardware fault: check the RFM95 joints (SCK, MISO, MOSI, CS D8, RST D4,
+DIO0 D3, 3.3 V and GND) and look for a short on the M0. Older firmware showed
+a fast blink for this too, the same as the throttle lock.
 
 ### Physical Trims
 
@@ -838,6 +848,13 @@ controller; see [the receiver section](#one-receiver-firmware-for-rx-v4-and-the-
 and `SBUSTEST` sends it on demand. Use it with
 [the board test](#board-test-for-newly-built-boards). Rebind after updating.
 Transmitter and flight controller firmware are unchanged from 2026.12.4.1.
+
+Release `transmitter-gui-v2026.12.7.1` changes only the transmitter's fault
+signals: throttle safety lock now also sounds a two-note warning every 2 s,
+and a LoRa radio that fails to start shows two short flashes and a pause
+instead of the same fast blink (see
+[Normal Transmitter Operation](#normal-transmitter-operation)). Receiver and
+flight controller firmware are unchanged from 2026.12.6.1.
 
 ### Assigning Instructor or Student Role
 

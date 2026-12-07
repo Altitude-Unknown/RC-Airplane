@@ -113,6 +113,36 @@ int main() {
   startBuzzerPattern(TRIM_SENT_PATTERN, trimCount, clockMs);
   assert(activeBeepPattern == FIVE_MIN_PATTERN && tones.size() == 1);
   processBuzzerCommand("STOP");
+
+  // Throttle lock: the lock branch restarts the pattern every pass; it plays
+  // a 1.4 kHz then 0.9 kHz note and repeats every 2 s, never overlapping.
+  const uint8_t lockCount = sizeof(THROTTLE_LOCK_PATTERN) / sizeof(THROTTLE_LOCK_PATTERN[0]);
+  reset();
+  for (uint32_t t = 1000; t <= 7300; t += 10) {
+    clockMs = t; updateBuzzer(t);
+    startBuzzerPattern(THROTTLE_LOCK_PATTERN, lockCount, t);
+  }
+  assert(tones.size() == 8); // 1000, 3000, 5000, 7000 cycles: two notes each
+  for (size_t i = 0; i < tones.size(); i += 2) {
+    assert(tones[i].hz == 1400 && tones[i + 1].hz == 900);
+    assert(tones[i].at == 1000 + 2000 * (i / 2));
+    assert(tones[i + 1].at == tones[i].at + 260);
+  }
+  processBuzzerCommand("STOP");
+
+  // Radio failure LED: two 150 ms flashes, then off for the rest of 1.4 s.
+  // Count rising edges over 7 s: exactly two per period, unlike the even
+  // 5 Hz throttle-lock blink (35 flashes in 7 s).
+  int edges = 0; bool was = false; uint32_t onMs = 0;
+  for (uint32_t t = 0; t < 7000; t++) {
+    const bool on = radioFailLedOn(t);
+    if (on && !was) edges++;
+    if (on) onMs++;
+    was = on;
+  }
+  assert(edges == 10 && onMs == 1500);
+  assert(radioFailLedOn(0) && !radioFailLedOn(200) && radioFailLedOn(350));
+  assert(!radioFailLedOn(500) && !radioFailLedOn(1399) && radioFailLedOn(1400));
 }
 '''
         with tempfile.TemporaryDirectory() as directory:
