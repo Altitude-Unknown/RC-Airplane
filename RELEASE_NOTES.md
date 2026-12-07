@@ -1,44 +1,27 @@
-New receiver firmware (v8) that lets a newly built ASCEND flight controller
-be checked on the bench without a transmitter.
+Transmitter firmware update: throttle lock and a failed radio now look and
+sound different.
 
-## Receiver firmware v8: board-test pattern
+## Transmitter fault signals
 
-An **unbound** receiver now sends a fixed SBUS test pattern. That covers a
-new board, and any receiver right after a firmware update, because updating
-clears the bind. The flight controller can then show that its built-in
-receiver, the radio chip and the SBUS link to the STM32 all work, with no
-transmitter on. The pattern stops for good once the receiver is bound.
-Bound receivers behave exactly as before.
+Both faults used to show the same fast LED blink, so a transmitter with a
+dead radio looked like one with its throttle up.
 
-The pattern can't arm the flight controller:
+| Fault | LED | Sound |
+| --- | --- | --- |
+| Throttle high at power-up (safety lock) | Fast blink, as before | Falling two-note warning, repeated every 2 s until you reset with throttle low |
+| LoRa radio (RFM95) did not start | Two short flashes, then a pause | None |
 
-- **Throttle (CH3) is 900 µs**, below ArduPlane's throttle-failsafe level
-  (950). ArduPlane stays in radio failsafe and reports "PreArm: Radio
-  failsafe on". This was checked on an ASCEND FC V4.
-- **CH5–CH7 stay low**, so the pattern never selects AUTO and never sends a
-  trim-save.
-- **CH8 reports the LoRa radio:** 1800 µs if the RFM95W answered at startup,
-  1200 µs if it didn't.
+A radio that does not start is a hardware fault. The transmitter stops at
+startup, in normal and bind mode alike, so it can't bind or fly. Check the
+RFM95 joints (SCK, MISO, MOSI, CS D8, RST D4, DIO0 D3, 3.3 V and GND) and look
+for a short on the M0. USB config mode still works, because it never starts
+the radio.
 
-The receiver also accepts a new USB command, `SBUSTEST`, which sends the
-pattern for 3 s on demand. It's refused while a transmitter link is live or
-the receiver is armed.
+Nothing else in normal flying, bind, config or setup mode changes. Update the
+transmitter with **Download and Flash Latest**. Models are kept.
 
-**After updating a receiver, rebind it to its transmitter as usual.** Until
-you do, it sends the test pattern instead of nothing.
-
-## Board test for new ASCEND flight controllers
-
-The repository has a new bench script, `fc_board_test.py`, with a matching
-ASCEND FC test image (not for flight, and never installed by the
-configurator). The script checks the IMU, barometer, compass, GPS, I2C bus,
-receiver radio and receiver-to-STM32 link. It names the part to fix, for
-example "PROM reads all FFFF: check CSB and PS on the MS5611", and keeps a
-log for each board. It needs only the flight controller's USB cable. See
-"Board Test For Newly Built Boards" in the manual.
-
-Transmitter and flight controller (ArduPlane) firmware are unchanged from
-2026.12.4.1.
+Receiver (v8) and flight controller (ArduPlane) firmware are unchanged from
+2026.12.6.1.
 
 Includes macOS Apple Silicon ARM64, Windows x64 and Raspberry Pi ARM64 apps,
 plus firmware and the SHA-256 manifest.

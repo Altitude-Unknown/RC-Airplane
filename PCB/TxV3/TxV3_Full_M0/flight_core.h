@@ -154,6 +154,23 @@ const BeepStep TRIM_SENT_PATTERN[] = {
   {3400, 70, 0},
 };
 
+// Throttle safety lock: a falling two-note warning, repeated every 2 s until
+// the transmitter is reset with throttle low. The trailing gap is part of the
+// pattern, so restarting it whenever the buzzer is idle gives the repeat.
+const BeepStep THROTTLE_LOCK_PATTERN[] = {
+  {1400, 180, 80},
+  {900, 300, 1440},
+};
+
+// LoRa radio failed to start: two short LED flashes, then a pause, repeated.
+// It looks nothing like the even fast blink of the throttle lock, so a bad
+// radio can't be mistaken for a throttle problem.
+const uint16_t RADIO_FAIL_PERIOD_MS = 1400;
+bool radioFailLedOn(uint32_t now) {
+  const uint32_t t = now % RADIO_FAIL_PERIOD_MS;
+  return t < 150 || (t >= 300 && t < 450);
+}
+
 // ---------------- OLED Setup Menu -----------------
 // OLED setup mode is deliberately separate from flight mode. In setup mode the
 // transmitter does not start LoRa and does not send packets, so menu work cannot
@@ -900,7 +917,12 @@ void setup() {
     digitalWrite(RFM95_RST,LOW); delay(10);
     digitalWrite(RFM95_RST,HIGH); delay(10);
     if(!rf95.init()){
-      while(1){digitalWrite(LED_BUILTIN,!digitalRead(LED_BUILTIN));delay(100);}
+      // Radio failed: stop here and show the double-flash pattern forever.
+      // Check the RFM95 joints (SPI, CS D8, RST D4, DIO0 D3, 3.3 V, GND).
+      while(1){
+        digitalWrite(LED_BUILTIN, radioFailLedOn(millis()) ? HIGH : LOW);
+        delay(5);
+      }
     }
     rf95.setModemConfig(RH_RF95::Bw500Cr45Sf128);
     rf95.setFrequency(RF95_FREQ);
@@ -1129,6 +1151,9 @@ void loop() {
     // In safety lock we intentionally do NOT send packets. The receiver will
     // failsafe/hold safe outputs. The pilot must lower throttle and reset.
     driveBlink(LED_FAST);
+    startBuzzerPattern(THROTTLE_LOCK_PATTERN,
+                       sizeof(THROTTLE_LOCK_PATTERN) / sizeof(THROTTLE_LOCK_PATTERN[0]),
+                       millis());
     if (ENABLE_TX_DEBUG && millis() - lastDebugMs >= 1000) {
       lastDebugMs = millis();
       Serial.print("TX LOCKED boot safety: lower throttle and reset. bind=");
