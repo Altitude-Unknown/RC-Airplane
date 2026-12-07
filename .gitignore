@@ -62,3 +62,6 @@ tools/bossac.exe
 /fram_gui_models.spec
 /test_autolevel.py
 /RxV5PCB/
+
+# Bench board-test results (per-board log)
+/board_test_results.csv

@@ -14,6 +14,15 @@ Each image is built from committed ArduPilot source in a clean checkout and
 bench-tested on hardware before it is added here. `provenance.json` records
 the source commit, build and checksum.
 
+## Factory test image (not for flight)
+
+`ASCENDFCRev2/factory-test.apj` (board `ASCENDFCRev2Test`, same board ID) is
+the bench image used by `fc_board_test.py` to check newly assembled boards; see
+the manual's "Board Test For Newly Built Boards". The release workflow only
+packages `<board>/arduplane.apj`, so the configurator never installs it. Its
+source commit and checksum are in `provenance.json` (`factory_test`) and
+`SHA256SUMS`.
+
 ## Bootloaders for blank boards
 
 A newly assembled board has an empty STM32. It shows up as the chip's own USB
