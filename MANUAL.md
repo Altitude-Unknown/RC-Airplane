@@ -857,6 +857,12 @@ instead of the same fast blink (see
 [Normal Transmitter Operation](#normal-transmitter-operation)). Receiver and
 flight controller firmware are unchanged from 2026.12.6.1.
 
+Release `transmitter-gui-v2026.12.8.1` adds what the
+[ASCEND Board Test app](#ascend-board-test-app) needs: the transmitter's
+Config Mode `IO` and `SELFTEST` commands, and receiver firmware v9, whose
+`STATUS` reports the servo outputs. Rebind receivers after updating. Flight
+controller firmware is unchanged from 2026.12.7.1.
+
 ### Assigning Instructor or Student Role
 
 With current V3 firmware, only the ESP32-C3 USB cable is needed:
