@@ -337,6 +337,66 @@ static String bytesToHex(const uint8_t *buf, size_t n) {
 }
 static void processBuzzerCommand(const String &command);
 
+// ---------------- Board test (ASCEND Board Test app) -----------
+// Config Mode only, so nothing is ever transmitted. IO reports the raw stick
+// ADC values and every button; SELFTEST checks the chips that Config Mode
+// does not otherwise touch. Button bits (1 = pressed):
+//   0 Bind  1 Rud L  2 Rud R  3 Ail L  4 Ail R  5 Ele Down  6 Ele Up  7 Ch6  8 Ch5
+static const uint8_t BOARD_TEST_BUTTON_PINS[] = {
+  PIN_BIND_BTN, PIN_TRIM_RUD_L, PIN_TRIM_RUD_R, PIN_TRIM_AIL_L, PIN_TRIM_AIL_R,
+  PIN_TRIM_ELE_D, PIN_TRIM_ELE_U, 7, 10
+};
+
+static void printBoardTestIo() {
+  uint16_t buttons = 0;
+  for (uint8_t i = 0; i < sizeof(BOARD_TEST_BUTTON_PINS); ++i) {
+    if (digitalRead(BOARD_TEST_BUTTON_PINS[i]) == LOW) buttons |= (1u << i);
+  }
+  Serial.print("IO thr="); Serial.print(analogRead(PIN_THR));
+  Serial.print(" ail="); Serial.print(analogRead(PIN_AIL));
+  Serial.print(" ele="); Serial.print(analogRead(PIN_ELE));
+  Serial.print(" rud="); Serial.print(analogRead(PIN_RUD));
+  Serial.print(" btn="); Serial.println(buttons);
+}
+
+static void runBoardSelfTest() {
+  // The radio is initialized (which reads its version register) and put
+  // straight to sleep. It never transmits in Config Mode.
+  static bool radioTested = false, radioOk = false;
+  if (!radioTested) {
+    pinMode(RFM95_RST, OUTPUT);
+    digitalWrite(RFM95_RST, LOW); delay(10);
+    digitalWrite(RFM95_RST, HIGH); delay(10);
+    radioOk = rf95.init();
+    if (radioOk) rf95.sleep();
+    radioTested = true;
+  }
+  static bool oledOk = false;
+  if (!oledOk) {
+    Wire.beginTransmission(OLED_ADDR);
+    oledOk = (Wire.endTransmission() == 0) && display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR);
+  }
+  if (oledOk) {
+    display.clearDisplay();
+    display.setTextSize(2);
+    display.setTextColor(SSD1306_WHITE);
+    display.setCursor(0, 8);
+    display.println("BOARD");
+    display.println("TEST");
+    display.display();
+  }
+  Serial.print("SELFTEST radio="); Serial.print(radioOk ? "OK" : "FAIL");
+  Serial.print(" oled="); Serial.print(oledOk ? "OK" : "FAIL");
+  Serial.print(" storage="); Serial.print(TXCF::storageName());
+#ifdef TXV3_BUDDY_BUILD
+  Serial.print(" esp_role=");
+  Serial.println(txv3Role == TXV3_MASTER ? "MASTER" : (txv3Role == TXV3_STUDENT ? "STUDENT" :
+                 (txv3Role == TXV3_UNCONFIGURED ? "UNCONFIGURED" : "NONE")));
+#else
+  Serial.println(" esp_role=NONE");
+#endif
+}
+
 static void processConfigLine(const String &line) {
   // Each command is one line of text ending in '\n'.
   // Examples:
@@ -349,6 +409,8 @@ static void processConfigLine(const String &line) {
   cmd.toUpperCase();
 
   if (cmd == "PING") { Serial.println("PONG"); return; }
+  if (cmd == "IO") { printBoardTestIo(); return; }
+  if (cmd == "SELFTEST") { runBoardSelfTest(); return; }
   if (cmd == "BEEP") {
     String argument = sp < 0 ? "" : line.substring(sp + 1);
     argument.trim(); argument.toUpperCase();
@@ -365,7 +427,7 @@ static void processConfigLine(const String &line) {
     Serial.print(BindTrimSave::PULSE_MS);
     Serial.print(",\"storage\":\"");
     Serial.print(TXCF::storageName());
-    Serial.print("\",\"proto\":\"1.1\",\"role\":\"TX\",\"button_channels\":true,\"mode_rates\":true,\"buzzer_test\":true,\"radio_role\":\"");
+    Serial.print("\",\"proto\":\"1.1\",\"role\":\"TX\",\"button_channels\":true,\"mode_rates\":true,\"buzzer_test\":true,\"board_test\":1,\"radio_role\":\"");
 #ifdef TXV3_BUDDY_BUILD
     Serial.print(txv3BuddyIsStudent() ? "STUDENT" : (txv3Role == TXV3_MASTER ? "MASTER" : "UNCONFIGURED"));
 #else

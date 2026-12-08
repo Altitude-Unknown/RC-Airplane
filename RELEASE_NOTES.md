@@ -1,27 +1,25 @@
-Transmitter firmware update: throttle lock and a failed radio now look and
-sound different.
+Transmitter and receiver firmware update for the new ASCEND Board Test app.
+Nothing changes in normal flying, bind, setup or simulator mode.
 
-## Transmitter fault signals
+## Transmitter (M0)
 
-Both faults used to show the same fast LED blink, so a transmitter with a
-dead radio looked like one with its throttle up.
+Config Mode gains two read-only commands that the board test uses:
 
-| Fault | LED | Sound |
-| --- | --- | --- |
-| Throttle high at power-up (safety lock) | Fast blink, as before | Falling two-note warning, repeated every 2 s until you reset with throttle low |
-| LoRa radio (RFM95) did not start | Two short flashes, then a pause | None |
+| Command | Reply |
+| --- | --- |
+| `IO` | Raw stick readings (0-1023) and the state of all nine buttons |
+| `SELFTEST` | Whether the LoRa radio chip, display and FRAM answer, and the ESP32's role. The display shows BOARD TEST. The radio is put to sleep and never transmits |
 
-A radio that does not start is a hardware fault. The transmitter stops at
-startup, in normal and bind mode alike, so it can't bind or fly. Check the
-RFM95 joints (SCK, MISO, MOSI, CS D8, RST D4, DIO0 D3, 3.3 V and GND) and look
-for a short on the M0. USB config mode still works, because it never starts
-the radio.
+`INFO` also reports `board_test`.
 
-Nothing else in normal flying, bind, config or setup mode changes. Update the
-transmitter with **Download and Flash Latest**. Models are kept.
+## Receiver (v9)
 
-Receiver (v8) and flight controller (ArduPlane) firmware are unchanged from
-2026.12.6.1.
+The `STATUS` USB reply now ends with the servo output pulses:
+`out=<throttle>,<aileron>,<elevator>,<rudder>,<ch5>,<ch6>`. Flashing can clear
+the bind, so rebind after updating.
+
+Update both with **Download and Flash Latest**. Models are kept. Flight
+controller (ArduPlane) firmware is unchanged from 2026.12.7.1.
 
 Includes macOS Apple Silicon ARM64, Windows x64 and Raspberry Pi ARM64 apps,
 plus firmware and the SHA-256 manifest.

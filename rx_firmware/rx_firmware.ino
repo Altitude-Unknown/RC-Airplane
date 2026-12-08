@@ -554,8 +554,17 @@ void printUsbStatus() {
   Serial.print(" armed=");
   Serial.print(armed ? "yes" : "no");
   // New fields are appended so existing readers of this line keep working.
-  Serial.print(" firmware=rx-v8-pwm-sbus sbus=PB22 sbusFrames=");
-  Serial.println(sbusFrames);
+  Serial.print(" firmware=rx-v9-pwm-sbus sbus=PB22 sbusFrames=");
+  Serial.print(sbusFrames);
+  // v9: the pulses on the servo outputs (throttle, aileron, elevator, rudder,
+  // CH5, CH6), for the ASCEND Board Test app.
+  Serial.print(" out=");
+  Serial.print(cur_t); Serial.print(',');
+  Serial.print(cur_a); Serial.print(',');
+  Serial.print(cur_e); Serial.print(',');
+  Serial.print(cur_r); Serial.print(',');
+  Serial.print(channel5Us); Serial.print(',');
+  Serial.println(channel6Us);
 }
 
 // Newer receivers (Rx V4 updates, the ASCEND flight controller) carry the
