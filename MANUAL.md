@@ -39,6 +39,7 @@ Changes since 2026.09.14, in order (details under
 - [Known Good Fallback Points](#known-good-fallback-points)
 - [BOREALIS V2 ArduPlane Operation](#borealis-v2-arduplane-operation)
 - [ASCEND Flight Controller Rev.2](#ascend-flight-controller-rev2)
+- [ASCEND Board Test App](#ascend-board-test-app)
 - [Troubleshooting](#troubleshooting)
 - [Maintenance Notes](#maintenance-notes)
 
@@ -418,7 +419,7 @@ ASCEND ArduPilot boards do). Set `SERIAL2_PROTOCOL=23`; it is the default on
 the ASCEND FC Rev.2.
 
 The receiver's `STATUS` USB reply ends with
-`firmware=rx-v8-pwm-sbus sbus=PB22 sbusFrames=<count>`.
+`firmware=rx-v9-pwm-sbus sbus=PB22 sbusFrames=<count> out=<thr>,<ail>,<ele>,<rud>,<ch5>,<ch6>`.
 
 **Board-test pattern (rx firmware v8 and later).** An **unbound** receiver
 (a new board, or one whose firmware was just updated, which clears the bind)
@@ -1220,6 +1221,23 @@ Each board is named by the first six digits of its STM32 unique ID, printed
 at the top of the report: write it on the board. Every run is logged to
 `board_test_results.csv`, and `python fc_board_test.py --history` lists the
 latest result for every board, marking those that passed as READY.
+
+## ASCEND Board Test App
+
+`ascend_board_test.py` is one bench app for every ASCEND board. It tests the
+transmitter, receiver and flight controller now; the other boards are listed
+but not built yet. Plug a board in and it recognizes it by its USB ID, runs
+every automatic check, then asks for the steps that need a person (move the
+sticks, press each button, confirm the speaker and display, restart in
+simulator mode for Bluetooth, get a GPS fix, drive the FC's channels from a
+bound transmitter). It ends with a pass/fail list and what to fix, and saves
+every run. See `board_test/README.md` for each check.
+
+It needs transmitter firmware with the `IO` and `SELFTEST` Config Mode
+commands and receiver firmware v9 (`STATUS ... out=`). The flight controller
+test reuses `fc_board_test.py`'s checks and offers to install the factory
+test image. Bluetooth scanning uses `bleak`; on a Mac, allow Bluetooth for the
+app (or the terminal) the first time.
 
 ## Troubleshooting
 
