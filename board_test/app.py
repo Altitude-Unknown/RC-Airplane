@@ -31,7 +31,8 @@ RESULT_TEXT = {PASS: "PASSED", FAIL: "FAILED", WARN: "PASSED WITH WARNINGS", "IN
 class App:
     def __init__(self, root: tk.Tk):
         self.root = root
-        root.title(APP_TITLE)
+        from . import VERSION
+        root.title(f"{APP_TITLE} {VERSION}")
         root.geometry("1180x760")
         root.minsize(980, 640)
         self.board = None          # selected board module
@@ -429,7 +430,37 @@ class App:
         self.root.after(200, self.root.destroy)
 
 
+def self_test() -> int:
+    """Check a packaged build has everything it needs, without opening a window."""
+    import importlib
+    import sys
+
+    import fc_board_test as fbt
+    from . import VERSION
+
+    problems = []
+    for image in (fbt.TEST_IMAGE, fbt.RELEASE_IMAGE):
+        if not image.exists():
+            problems.append(f"missing {image.name}")
+    backend = {"darwin": "bleak.backends.corebluetooth.scanner", "win32": "bleak.backends.winrt.scanner"}.get(
+        sys.platform, "bleak.backends.bluezdbus.scanner")
+    for module in ("serial.tools.list_ports", "pymavlink.mavutil", "pymavlink.dialects.v20.ardupilotmega",
+                   "ardupilot_uploader", "firmware_updater", backend):
+        try:
+            importlib.import_module(module)
+        except Exception as exc:
+            problems.append(f"{module}: {exc}")
+    print(f"{APP_TITLE} {VERSION} self-test: boards {', '.join(b.KEY for b in BOARDS)}")
+    for problem in problems:
+        print("  PROBLEM:", problem)
+    print("OK" if not problems else "FAILED")
+    return 1 if problems else 0
+
+
 def main():
+    import sys
+    if "--self-test" in sys.argv:
+        sys.exit(self_test())
     root = tk.Tk()
     App(root)
     root.mainloop()
