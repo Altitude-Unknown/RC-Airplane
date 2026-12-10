@@ -8,15 +8,11 @@ Backup…**) before changing anything, and tell us what goes wrong.
 
 ## New in this version
 
-- **Flash a blank flight controller.** The **RC Configurator** tab can now
-  set up a newly built ASCEND FC whose chip is still blank. Hold **BOOT** and
-  press **RESET**, choose **Blank flight controller (STM32 USB DFU)** as the
-  flight controller port, and click **Download and Flash Latest**. It writes the bootloader,
-  asks you to press **RESET** once, then writes ArduPlane. It writes nothing
-  if the chip already has firmware. On Windows, the "STM32 BOOTLOADER" device
-  needs the WinUSB driver once (install it with Zadig).
+- **New app icon.** ASCEND Flight Control now has its own green **FC** icon
+  in the Dock, taskbar and window title, so it is easy to tell apart from the
+  other Altitude Unknown apps. Nothing else changed.
 
-Earlier in this beta: a scrolling Waypoint Editor, a satellite imagery base map (US only), transmitter and
+Earlier in this beta: flashing a blank flight controller from the RC Configurator tab, a scrolling Waypoint Editor, a satellite imagery base map (US only), transmitter and
 receiver USB IDs from pid.codes in the RC Configurator, dragging waypoints on
 the map, survey grids that take photos by distance (with Camera settings), FAA
 map layers (VFR sectional chart, TFRs, UAS Facility Map, airspace), and the map

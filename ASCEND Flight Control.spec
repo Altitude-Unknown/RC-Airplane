@@ -28,6 +28,7 @@ datas = esptool_datas + usb_datas + [
     (str(ROOT / "flight_controller_firmware" / "ASCENDFCRev2" / "ASCENDFCRev2_bl.bin"),
      "flight_controller_firmware/ASCENDFCRev2"),
     (str(ROOT / "assets" / "altitude_unknown_icon.png"), "assets"),
+    (str(ROOT / "assets" / "app_icons" / "ascend_flight_control.png"), "assets/app_icons"),
     (str(APP / "param_metadata" / "ArduPlane.json"), "param_metadata"),
 ]
 binaries = esptool_binaries + usb_binaries + [(str(bossac), "tools")]
@@ -58,7 +59,7 @@ a = Analysis(
     optimize=0,
 )
 pyz = PYZ(a.pure)
-icon = str(ROOT / "assets" / ("altitude_unknown_icon.icns" if IS_MAC else "altitude_unknown_icon.png"))
+icon = str(ROOT / "assets" / "app_icons" / ("ascend_flight_control." + ("icns" if IS_MAC else "ico" if IS_WIN else "png")))
 
 if IS_MAC:
     exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME, debug=False, strip=False, upx=False,

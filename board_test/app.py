@@ -33,6 +33,7 @@ class App:
         self.root = root
         from . import VERSION
         root.title(f"{APP_TITLE} {VERSION}")
+        self._install_icon()
         root.geometry("1180x760")
         root.minsize(980, 640)
         self.board = None          # selected board module
@@ -47,6 +48,16 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self._close)
         root.after(100, self._tick)
         root.after(700, self._watch_usb)
+
+    def _install_icon(self):
+        import sys
+        from pathlib import Path
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+        try:
+            self._icon = tk.PhotoImage(file=str(base / "assets" / "app_icons" / "ascend_board_test.png"))
+            self.root.iconphoto(True, self._icon)
+        except Exception:
+            pass  # an icon is nice to have; never stop the app over it
 
     # ------------------------------------------------------------------ layout
     def _build(self):

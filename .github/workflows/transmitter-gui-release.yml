@@ -50,12 +50,12 @@ jobs:
           - name: Windows
             os: windows-latest
             asset_name: Altitude-Unknown-RC-Configurator-Windows-x64.zip
-            build_cmd: pyinstaller --clean --noconfirm --collect-all esptool --collect-all libusb_package --add-data "assets/altitude_unknown_icon.png;assets" --add-data "flight_controller_firmware/ASCENDFCRev2/ASCENDFCRev2_bl.bin;flight_controller_firmware/ASCENDFCRev2" --add-binary "tools/bossac.exe;tools" --icon "assets/altitude_unknown_icon.png" --onefile --windowed --name "AltitudeUnknownRCConfigurator" fram_gui_models.py
+            build_cmd: pyinstaller --clean --noconfirm --collect-all esptool --collect-all libusb_package --add-data "assets/altitude_unknown_icon.png;assets" --add-data "assets/app_icons/rc_configurator.png;assets/app_icons" --add-data "flight_controller_firmware/ASCENDFCRev2/ASCENDFCRev2_bl.bin;flight_controller_firmware/ASCENDFCRev2" --add-binary "tools/bossac.exe;tools" --icon "assets/app_icons/rc_configurator.ico" --onefile --windowed --name "AltitudeUnknownRCConfigurator" fram_gui_models.py
             package_cmd: Compress-Archive -Path "dist/AltitudeUnknownRCConfigurator.exe" -DestinationPath "Altitude-Unknown-RC-Configurator-Windows-x64.zip" -Force
           - name: Raspberry Pi ARM64
             os: ubuntu-24.04-arm
             asset_name: Altitude-Unknown-RC-Configurator-Raspberry-Pi-ARM64.zip
-            build_cmd: pyinstaller --clean --noconfirm --collect-all esptool --collect-all libusb_package --add-data "assets/altitude_unknown_icon.png:assets" --add-data "flight_controller_firmware/ASCENDFCRev2/ASCENDFCRev2_bl.bin:flight_controller_firmware/ASCENDFCRev2" --add-binary "tools/bossac:tools" --icon "assets/altitude_unknown_icon.png" --onefile --windowed --name "Altitude Unknown RC Configurator" fram_gui_models.py
+            build_cmd: pyinstaller --clean --noconfirm --collect-all esptool --collect-all libusb_package --add-data "assets/altitude_unknown_icon.png:assets" --add-data "assets/app_icons/rc_configurator.png:assets/app_icons" --add-data "flight_controller_firmware/ASCENDFCRev2/ASCENDFCRev2_bl.bin:flight_controller_firmware/ASCENDFCRev2" --add-binary "tools/bossac:tools" --icon "assets/app_icons/rc_configurator.png" --onefile --windowed --name "Altitude Unknown RC Configurator" fram_gui_models.py
             package_cmd: zip -j "Altitude-Unknown-RC-Configurator-Raspberry-Pi-ARM64.zip" "dist/Altitude Unknown RC Configurator"
 
     steps:

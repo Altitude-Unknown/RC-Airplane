@@ -105,9 +105,19 @@ def wrap_to_width(label):
 
 
 class FlightControlApp(tk.Tk):
+    def _install_app_icon(self):
+        # The window and taskbar icon (the packaged app's file icon is set at build time).
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+        try:
+            self._app_icon = tk.PhotoImage(file=str(base / "assets" / "app_icons" / "ascend_flight_control.png"))
+            self.iconphoto(True, self._app_icon)
+        except Exception:
+            pass  # an icon is nice to have; never stop the app over it
+
     def __init__(self):
         super().__init__()
         self.title(f"{APP_TITLE} {APP_VERSION}")
+        self._install_app_icon()
         self.geometry("1320x780")
         self.minsize(1080, 660)
 

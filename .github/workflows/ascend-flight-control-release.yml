@@ -185,7 +185,7 @@ jobs:
         run: |
           chmod +x "dist/ASCEND Flight Control"
           cp ascend_flight_control/packaging/install.sh dist/
-          cp assets/altitude_unknown_icon.png dist/ascend-flight-control.png
+          cp assets/app_icons/ascend_flight_control.png dist/ascend-flight-control.png
           (cd dist && zip "../${{ matrix.asset_name }}" "ASCEND Flight Control" install.sh ascend-flight-control.png)
 
       - uses: actions/upload-artifact@v4
