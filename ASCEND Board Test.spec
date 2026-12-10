@@ -47,7 +47,7 @@ FC = ROOT / "flight_controller_firmware" / "ASCENDFCRev2"
 datas += [
     (str(FC / "factory-test.apj"), "flight_controller_firmware/ASCENDFCRev2"),
     (str(FC / "arduplane.apj"), "flight_controller_firmware/ASCENDFCRev2"),
-    (str(ROOT / "assets" / "altitude_unknown_icon.png"), "assets"),
+    (str(ROOT / "assets" / "app_icons" / "ascend_board_test.png"), "assets/app_icons"),
 ]
 hiddenimports += [
     "fc_board_test", "ardupilot_uploader", "firmware_updater", "usb.backend.libusb1",
@@ -70,7 +70,7 @@ a = Analysis(
     optimize=0,
 )
 pyz = PYZ(a.pure)
-icon = str(ROOT / "assets" / ("altitude_unknown_icon.icns" if IS_MAC else "altitude_unknown_icon.png"))
+icon = str(ROOT / "assets" / "app_icons" / ("ascend_board_test." + ("icns" if IS_MAC else "ico" if IS_WIN else "png")))
 
 if IS_MAC:
     exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME, debug=False, strip=False, upx=False,

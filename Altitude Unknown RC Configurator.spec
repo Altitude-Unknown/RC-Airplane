@@ -12,6 +12,7 @@ a = Analysis(
     pathex=[],
     binaries=esptool_binaries + usb_binaries + [('tools/bossac', 'tools')],
     datas=esptool_datas + usb_datas + [('assets/altitude_unknown_icon.png', 'assets'),
+                                     ('assets/app_icons/rc_configurator.png', 'assets/app_icons'),
                                      ('flight_controller_firmware/ASCENDFCRev2/ASCENDFCRev2_bl.bin',
                                       'flight_controller_firmware/ASCENDFCRev2')],
     hiddenimports=esptool_hiddenimports + usb_hiddenimports,
@@ -53,6 +54,6 @@ coll = COLLECT(
 app = BUNDLE(
     coll,
     name='Altitude Unknown RC Configurator.app',
-    icon='assets/altitude_unknown_icon.icns',
+    icon='assets/app_icons/rc_configurator.icns',
     bundle_identifier='com.altitudeunknown.rcconfigurator',
 )

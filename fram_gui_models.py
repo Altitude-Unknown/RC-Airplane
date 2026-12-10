@@ -2203,7 +2203,7 @@ class App(tk.Tk):
 
     def _install_app_icon(self):
         try:
-            self._app_icon = tk.PhotoImage(file=resource_path("assets/altitude_unknown_icon.png"))
+            self._app_icon = tk.PhotoImage(file=resource_path("assets/app_icons/rc_configurator.png"))
             self.iconphoto(True, self._app_icon)
         except Exception:
             # Icons are nice-to-have. If a platform rejects this icon setup, the
