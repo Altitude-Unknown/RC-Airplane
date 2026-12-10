@@ -43,8 +43,9 @@ class FakeSerial:
 class FakeTxM0:
     """The Tx V3 M0 in Config Mode with the board-test commands."""
 
-    def __init__(self, board_test=True, radio="OK", oled="OK", storage="fram", role="MASTER"):
+    def __init__(self, board_test=True, radio="OK", oled="OK", storage="fram", role="MASTER", selftest=True):
         self.board_test, self.radio, self.oled, self.storage, self.role = board_test, radio, oled, storage, role
+        self.selftest = selftest
         self.t = 0
         self.beeps = 0
         # A scripted session: sweep every stick, then press each button but Ch6.
@@ -69,6 +70,8 @@ class FakeTxM0:
                 info["board_test"] = 1
             return json.dumps(info)
         if line == "SELFTEST" and self.board_test:
+            if not self.selftest:
+                return None
             return f"SELFTEST radio={self.radio} oled={self.oled} storage={self.storage} esp_role={self.role}"
         if line.startswith("BEEP"):
             self.beeps += 1
@@ -283,6 +286,71 @@ class TxRunTests(unittest.TestCase):
         self.assertEqual(r["storage"].status, FAIL)
         self.assertEqual(r["esp_link"].status, WARN)
         self.assertEqual(r["speaker"].status, FAIL)
+
+
+    def test_selftest_without_reply_uses_info(self):
+        with mock.patch.object(tx_board, "SELFTEST_TIMEOUT", 0.3):
+            ui = self.run_tx(FakeTxM0(selftest=False, role="UNCONFIGURED"),
+                             {"Speaker": "Yes", "Radio transmit": "Skip",
+                              "Buttons": lambda: time.sleep(3) or "Done"})
+        r = {c.id: c for c in ui.results()}
+        self.assertEqual(r["radio_chip"].status, FAIL)
+        self.assertIn("M0 still answers", r["radio_chip"].detail)
+        self.assertIn("display header", r["radio_chip"].fixes[0])
+        self.assertEqual(r["storage"].status, PASS)
+        self.assertEqual(r["esp_link"].status, WARN)
+        self.assertEqual(r["display"].status, SKIP)
+
+
+class BootloaderAndBluetoothTests(unittest.TestCase):
+    def samba(self, line):
+        # The bootloader answers 'V#' (after '#') with its version; the Tx firmware answers ERR.
+        return "v1.1 [Arduino:XYZ] Altitude 1.0.0" if line == "#V#" else None
+
+    def test_samba_version_detects_the_bootloader(self):
+        fake = FakeSerial(self.samba)
+        self.assertTrue(devices.samba_version("x", serial_factory=lambda *a, **k: fake).startswith("v1.1"))
+        firmware = FakeSerial(lambda line: "ERR")
+        self.assertIsNone(devices.samba_version("x", serial_factory=lambda *a, **k: firmware))
+
+    def test_silent_m0_in_bootloader_points_to_the_crystal(self):
+        checks = tx_board.make_checks()
+        ui = Ui(checks)
+        port = SimpleNamespace(device="/dev/fake-tx", serial_number="0123456789ABCDEF")
+        silent = FakeSerial(lambda line: None)
+        with mock.patch.object(devices, "tx_ports", return_value=[port]), \
+                mock.patch.object(devices, "samba_version", return_value="v1.1 Altitude"), \
+                mock.patch.object(tx_board, "open_config", return_value=None), \
+                mock.patch.object(devices.LineDevice, "__init__",
+                                  lambda self, dev, baud=115200, serial_factory=None: setattr(self, "ser", silent)):
+            answer_prompts(ui, {"The M0 does not answer": "Stop test"})
+            done = threading.Event()
+
+            def work():
+                try:
+                    tx_board.run_safely(ui)
+                finally:
+                    ui.stop()
+                    done.set()
+            threading.Thread(target=work, daemon=True).start()
+            self.assertTrue(done.wait(10))
+        usb = {c.id: c for c in ui.results()}["usb"]
+        self.assertEqual(usb.status, FAIL)
+        self.assertIn("bootloader", usb.detail)
+        self.assertIn("32.768 kHz crystal", usb.fixes[0])
+
+    def test_bluetooth_fixes_mention_an_old_pairing(self):
+        with mock.patch.object(devices, "mac_bluetooth_paired", return_value=True):
+            self.assertIn("Forget This Device", tx_board.bluetooth_fixes()[0])
+        with mock.patch.object(devices, "mac_bluetooth_paired", return_value=False):
+            self.assertNotIn("Forget", tx_board.bluetooth_fixes()[0])
+
+    def test_mac_pairing_parsing(self):
+        out = ("Bluetooth Controller:\n  Connected:\n    Keyboard:\n  Not Connected:\n"
+               "    Altitude RC Tx:\n      Address: 9A:64\n")
+        with mock.patch.object(devices, "_mac_bluetooth_devices", return_value=out):
+            self.assertTrue(devices.mac_bluetooth_paired("Altitude RC Tx"))
+            self.assertFalse(devices.mac_bluetooth_connected("Altitude RC Tx"))
 
 
 class FakeRx:

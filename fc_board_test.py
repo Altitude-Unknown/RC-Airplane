@@ -116,16 +116,31 @@ def one_fc_port():
 # Flashing
 # --------------------------------------------------------------------------
 
+def _flash_in_process(image: Path, port: str):
+    import ardupilot_uploader
+    import firmware_updater
+    board_id = ardupilot_uploader.firmware(str(image)).property("board_id")
+    try:
+        firmware_updater.flash_flight_controller({board_id: image}, port)
+    except firmware_updater.FirmwareUpdateError as exc:
+        sys.exit(f"Flashing failed: {exc}")
+
+
 def flash(image: Path):
     if not image.exists():
         sys.exit(f"Missing firmware image: {image}")
     port = one_fc_port()
     print(f"Flashing {image.name} to {port} ...", flush=True)
-    proc = subprocess.run([sys.executable, str(HERE / "ardupilot_uploader.py"), "--port", port, str(image)],
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    if proc.returncode != 0:
-        print(proc.stdout[-2000:])
-        sys.exit("Flashing failed. Close any ground station app that holds the port and try again.")
+    if getattr(sys, "frozen", False):
+        # A packaged app (the ASCEND Board Test release) has no Python to run
+        # the uploader script with, so flash in-process like the Configurator.
+        _flash_in_process(image, port)
+    else:
+        proc = subprocess.run([sys.executable, str(HERE / "ardupilot_uploader.py"), "--port", port, str(image)],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if proc.returncode != 0:
+            print(proc.stdout[-2000:])
+            sys.exit("Flashing failed. Close any ground station app that holds the port and try again.")
     print("Flashed. Waiting for the board to restart ...", flush=True)
     deadline = time.monotonic() + 30
     time.sleep(3)

@@ -159,14 +159,49 @@ def ble_scan_for(name: str, seconds: float):
     return asyncio.run(scan())
 
 
+def samba_version(device: str, serial_factory=None):
+    """The SAMD21 bootloader's version string if the port is in the bootloader, else None.
+
+    The Altitude bootloader speaks SAM-BA on its USB serial: commands run on
+    '#', and the first letter since the last '#' is the command. The app only
+    sends PING lines before this, so the leading '#' completes a harmless 'P'
+    and 'V#' asks for the version. The Tx firmware just answers ERR.
+    """
+    dev = None
+    try:
+        dev = LineDevice(device, serial_factory=serial_factory)
+        dev.flush_input()
+        dev.ser.write(b"#V#\n")
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
+            line = dev.read_line(max(0.05, end - time.monotonic()))
+            if line and line.startswith("v1.1"):
+                return line
+        return None
+    except Exception:
+        return None
+    finally:
+        if dev:
+            dev.close()
+
+
+def _mac_bluetooth_devices() -> str:
+    if sys.platform != "darwin":
+        return ""
+    try:
+        return subprocess.run(["system_profiler", "SPBluetoothDataType"], capture_output=True,
+                              text=True, timeout=20).stdout
+    except Exception:
+        return ""
+
+
+def mac_bluetooth_paired(name: str) -> bool:
+    """macOS: is a device with this name paired but not connected?"""
+    out = _mac_bluetooth_devices()
+    return "Not Connected:" in out and name in out.split("Not Connected:", 1)[1]
+
+
 def mac_bluetooth_connected(name: str) -> bool:
     """macOS: is a device with this name connected (a bonded Tx stops advertising)?"""
-    if sys.platform != "darwin":
-        return False
-    try:
-        out = subprocess.run(["system_profiler", "SPBluetoothDataType"], capture_output=True,
-                             text=True, timeout=20).stdout
-    except Exception:
-        return False
-    connected = out.split("Not Connected:")[0]
-    return name in connected
+    out = _mac_bluetooth_devices()
+    return bool(out) and name in out.split("Not Connected:")[0]

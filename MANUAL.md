@@ -1245,6 +1245,22 @@ test reuses `fc_board_test.py`'s checks and offers to install the factory
 test image. Bluetooth scanning uses `bleak`; on a Mac, allow Bluetooth for the
 app (or the terminal) the first time.
 
+Each RC Configurator release also has the app ready to run:
+`ASCEND-Board-Test-macOS-ARM64.zip`, `ASCEND-Board-Test-Windows-x64.zip` and
+`ASCEND-Board-Test-Raspberry-Pi-ARM64.zip`. `--self-test` checks a packaged
+build without opening a window.
+
+Two transmitter faults it now names directly:
+
+- **No status LED, and the Tx only shows up after a double-tap of reset**
+  (the RCTXBOOT drive): the app finds the bootloader and points at the
+  32.768 kHz crystal. The firmware waits for that crystal before USB starts,
+  while the bootloader does not need it. Reflow the crystal and its two load
+  capacitors.
+- **The M0 is on USB but silent in Config Mode:** it is waiting for the
+  ESP32. If the ESP32's own USB port does not appear (or only with BOOT held),
+  its firmware is not running: flash it, then check its 3.3 V and GND joints.
+
 ## Troubleshooting
 
 ### BOREALIS V2 Control Surfaces Work But Motor Will Not Arm

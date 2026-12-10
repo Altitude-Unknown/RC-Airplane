@@ -20,6 +20,7 @@ TITLE = "Transmitter (Tx V3)"
 
 ADC_FULL = 1023
 THROTTLE_LOCK_US = 1060          # UNLOCK_THRESH_US in flight_core.h
+SELFTEST_TIMEOUT = 10            # radio init + display start take well under a second
 
 # (bit in the IO reply, card number, name, M0 pin)
 BUTTONS = [
@@ -181,6 +182,22 @@ class ButtonTracker:
 # The test
 # ---------------------------------------------------------------------------
 
+BOOTLOADER_FIXES = [
+    "No status LED and the Tx only appears on USB after a double-tap of reset: the firmware waits forever for the "
+    "32.768 kHz crystal (PA00/PA01, M0 pins 1-2). Reflow the crystal and its two load capacitors.",
+    "If it was put in the bootloader on purpose, flash the transmitter firmware with the RC Configurator.",
+]
+
+SILENT_FIXES = [
+    "It is not in Config Mode: switch off, hold Bind (6) + Aileron Right Trim (11), switch on.",
+    "In Config Mode the M0 first waits for the ESP32 to report its role, so a stopped ESP32 or an open M0-ESP32 "
+    "UART (PB22/PB23) leaves it silent here. Plug in the ESP32 USB port (10) instead: if no port appears, or it "
+    "only appears with BOOT held while tapping RESET, the ESP32 firmware is not running. Flash it with the RC "
+    "Configurator; if it still does not appear after flashing, check the ESP32's 3.3 V and GND joints and caps "
+    "(it browns out when its radio starts).",
+    "Still nothing: reflash the transmitter (M0) with the RC Configurator.",
+]
+
 CONFIG_HOW = ("Switch the transmitter off. Hold Bind (6) and Aileron Right Trim (11), then plug the M0 USB "
               "port (9) into this computer and switch on. Keep holding until the LED blinks slowly.")
 
@@ -228,16 +245,18 @@ def run(ui: Ui):
     ui.running("usb", port.device)
     dev = open_config(ui, port)
     while dev is None:
-        ui.set("usb", FAIL, "the M0 is on USB but does not answer", [
-            "It is not in Config Mode: switch off, hold Bind (6) + Aileron Right Trim (11), switch on.",
-            "If it was in Config Mode: at power-up the M0 waits for the ESP32 to report its role, so a dead ESP32 "
-            "or an open M0-ESP32 UART (PB22/PB23) stops it here. Plug the ESP32 USB port (10) in: if no new port "
-            "appears, the ESP32 is not running.",
-            "Still nothing: reflash the transmitter with the RC Configurator.",
-        ])
-        choice = ui.ask("The M0 does not answer",
-                        "The transmitter is on USB but not answering in Config Mode.\n\n" + CONFIG_HOW +
-                        "\n\nThen press Try again.", ("Try again", "Stop test"))
+        if devices.samba_version(port.device):
+            ui.set("usb", FAIL, "the M0 is in its bootloader, not running the transmitter firmware",
+                   BOOTLOADER_FIXES)
+            prompt = ("The transmitter is in its bootloader (the RCTXBOOT drive), so the firmware is not "
+                      "running.\n\nIf it only ever shows up after a double-tap of reset, the firmware never starts: "
+                      "reflow the 32.768 kHz crystal (PA00/PA01) and its two load capacitors. Otherwise flash it "
+                      "with the RC Configurator.\n\nThen: " + CONFIG_HOW)
+        else:
+            ui.set("usb", FAIL, "the M0 is on USB but does not answer", SILENT_FIXES)
+            prompt = ("The transmitter is on USB but not answering in Config Mode.\n\n" + CONFIG_HOW +
+                      "\n\nIf it still does not answer, the M0 is waiting for the ESP32 (see the fixes).")
+        choice = ui.ask("The M0 does not answer", prompt + "\n\nThen press Try again.", ("Try again", "Stop test"))
         if choice != "Try again":
             ui.skip_pending("M0 did not answer")
             return
@@ -281,9 +300,24 @@ def run_config_checks(ui: Ui, dev):
     ui.set("firmware", PASS, f"protocol {info.get('proto', '?')}, role {role}")
 
     ui.running("radio_chip")
-    st = devices.fields(dev.command("SELFTEST", "SELFTEST", timeout=4))
+    st = devices.fields(dev.command("SELFTEST", "SELFTEST", timeout=SELFTEST_TIMEOUT))
     if not st:
-        ui.set("radio_chip", FAIL, "no SELFTEST reply", ["Reflash the transmitter and test again."])
+        # SELFTEST starts the radio, then the display. No reply means one of
+        # them stalled; INFO still gives the storage and the ESP32's role.
+        alive = dev.command("PING", "PONG", timeout=2) is not None
+        detail = ("SELFTEST did not finish (the M0 still answers)" if alive
+                  else "the M0 stopped answering during SELFTEST")
+        ui.set("radio_chip", FAIL, detail, [
+            "SELFTEST checks the radio first, then the display; one of them stalled. Check the RFM95 joints "
+            "(SCK/MOSI/MISO, CS D8, RST D4, DIO0 D3, 3.3 V, GND) and the display header (SDA/SCL, 3.3 V, GND).",
+            "Power-cycle the transmitter into Config Mode and test again."])
+        storage = info.get("storage")
+        if storage == "fram":
+            ui.set("storage", PASS, "models are stored in FRAM (from INFO)")
+        else:
+            ui.set("storage", FAIL, f"FRAM not found (using {storage or 'unknown'})", [
+                "Check the FRAM chip's joints and its SDA/SCL, 3.3 V and GND."])
+        set_esp_link(ui, role)
     else:
         if st.get("radio") == "OK":
             ui.set("radio_chip", PASS, "RFM95 answered and was put to sleep")
@@ -419,6 +453,21 @@ def run_buttons(ui: Ui, dev):
         ui.set(f"button_{bit}", status, detail, fixes)
 
 
+def bluetooth_fixes() -> list[str]:
+    fixes = []
+    if devices.mac_bluetooth_paired(devices.TX_BLE_NAME):
+        fixes.append(f"This Mac has an old pairing with \u201c{devices.TX_BLE_NAME}\u201d. Remove it (System Settings > "
+                     "Bluetooth > (i) > Forget This Device) and scan again.")
+    fixes += [
+        "Check the transmitter is in simulator mode (Ch5 (8) held at power-up, solid LED).",
+        "The ESP32 runs Bluetooth: plug in its USB port (10). If no port appears, its firmware is not running; "
+        "flash it with the RC Configurator, then check its 3.3 V and GND joints if it still does not appear.",
+        "Check the ESP32-C3's antenna area and joints.",
+        "If another computer or phone is paired with it, remove that pairing and try again.",
+    ]
+    return fixes
+
+
 def run_bluetooth(ui: Ui):
     if not devices.ble_available():
         ui.set("bluetooth", SKIP, "Bluetooth scanning is not available on this computer")
@@ -446,10 +495,7 @@ def run_bluetooth(ui: Ui):
             return
         again = ui.ask("Bluetooth", "The transmitter was not found over Bluetooth.", ("Scan again", "It failed"))
         if again != "Scan again":
-            ui.set("bluetooth", FAIL, "not advertising in simulator mode", [
-                "Check the transmitter is in simulator mode (Ch5 held at power-up, solid LED).",
-                "Check the ESP32-C3's antenna area and joints; reflash the ESP32 with the RC Configurator.",
-                "If a computer is paired with it, remove that pairing and try again."])
+            ui.set("bluetooth", FAIL, "not advertising in simulator mode", bluetooth_fixes())
             return
 
 
