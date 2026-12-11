@@ -636,7 +636,13 @@ the computer and included in JSON exports.
 **Default Trainer model:** connecting to a transmitter whose model storage has
 no models adds a **Trainer** model in slot 0 and makes it active: random bind
 code (1–32767), expo 40% on rudder, aileron and elevator, aileron rate 30%,
-everything else at the defaults. Existing models are never changed.
+**D10** set to **Channel 5 — Toggle**, **D7** to **Channel 6 — Toggle**, and
+**FBWA at CH5 low — full surface rates** (the flight-tested ASCEND FC setup in
+[ASCEND FC Rev.2](#ascend-flight-controller-rev2)); everything else at the defaults.
+**New** models get the same button setup. A Student radio, or M0 firmware
+too old for button channels, gets the model without it (D10 on Trainer).
+For buddy-box training, set the instructor's D10 back to **Trainer**.
+Existing models are never changed.
 
 **Endpoint compatibility:** the GUI currently permits 800–2200 µs, but the
 production receiver accepts only 1000–2000 µs on every channel. If even one

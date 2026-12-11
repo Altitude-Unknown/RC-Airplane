@@ -53,6 +53,9 @@ NOT_ADJUSTABLE = "\u2014"
 TRAINER_MODEL_NAME = "Trainer"
 TRAINER_RATES = [100, 30, 100, 100]
 TRAINER_EXPO = [40, 40, 40, 0]
+# CH5 on the D10 button and CH6 on the D7 button, both press-to-toggle and
+# low at power-up; FBWA at CH5 low flies with full surface rates.
+TRAINER_BUTTONS = dict(d10_function=2, d7_function=2, ch5_rate_mode=1)
 
 
 def fix_throttle_shaping(model: dict) -> dict:
@@ -75,7 +78,25 @@ def default_trainer_model() -> dict:
         reverse=[False, False, False, False],
         ail_to_rud_mix_enabled=False,
         ail_to_rud_mix_percent=30,
+        **TRAINER_BUTTONS,
     )
+
+
+def without_button_channels(model):
+    """The model with D10 back on Trainer, D7 off and no mode-linked rates."""
+    return dict(model, d10_function=0, d7_function=0, ch5_rate_mode=0)
+
+
+def write_default_model(store, slot, model):
+    """Write a default model, dropping its button channels if the transmitter
+    cannot take them (older M0 firmware, or a Student radio, which keeps D10
+    for training). Returns the model as written."""
+    try:
+        store.write_model(slot, model)
+    except ValueError:
+        model = without_button_channels(model)
+        store.write_model(slot, model)
+    return model
 
 
 def ensure_default_model(store):
@@ -86,8 +107,7 @@ def ensure_default_model(store):
     hdr = store.ensure_header()
     if hdr["used_bitmap"] & ((1 << hdr["total_slots"]) - 1):
         return None
-    model = default_trainer_model()
-    store.write_model(0, model)
+    model = write_default_model(store, 0, default_trainer_model())
     hdr["used_bitmap"] |= 1
     hdr["active_slot"] = 0
     store.write_header(hdr)
@@ -2042,7 +2062,10 @@ class ConfiguratorFrame(ttk.Frame):
                     "Trainer model added",
                     f"This transmitter had no models, so a \"{TRAINER_MODEL_NAME}\" model was added and "
                     f"selected (bind code {added['bind_code'] & 0x7FFF}): expo 40% on aileron, elevator "
-                    "and rudder, aileron rate 30%. Bind the receiver to it before flight.")
+                    "and rudder, aileron rate 30%"
+                    + ("; CH5 and CH6 buttons toggle, FBWA at CH5 low with full surface rates"
+                       if added.get("d10_function") else "")
+                    + ". Bind the receiver to it before flight.")
         except Exception as e:
             messagebox.showerror("Connect failed", str(e))
 
@@ -2112,11 +2135,12 @@ class ConfiguratorFrame(ttk.Frame):
             endpoints=[[1000,2000],[1000,2000],[1000,2000],[1000,2000]],
             reverse=[False, False, False, False],
             ail_to_rud_mix_enabled=False,
-            ail_to_rud_mix_percent=30
+            ail_to_rud_mix_percent=30,
+            **TRAINER_BUTTONS,
         )
 
         # Write the model, then set the used bit for this slot in the header.
-        self.store.write_model(slot, model)
+        write_default_model(self.store, slot, model)
         hdr["used_bitmap"] |= (1<<slot)
         self.store.write_header(hdr)
         self.refresh_model_list()

@@ -34,6 +34,32 @@ class TrainerModelTests(unittest.TestCase):
         self.assertEqual(model["bind_code"], added["bind_code"])
         self.assertTrue(1 <= model["bind_code"] <= 0x7FFF)
 
+    def test_trainer_model_buttons_toggle_with_fbwa_low_full_rates(self):
+        store = ModelsStore(MemoryWorker())
+        ensure_default_model(store)
+        model = store.read_model(0)
+        self.assertEqual(model["d10_function"], 2)  # Channel 5 — Toggle
+        self.assertEqual(model["d7_function"], 2)   # Channel 6 — Toggle
+        self.assertEqual(model["ch5_rate_mode"], 1)  # FBWA at CH5 low — full surface rates
+
+    def _store_with(self, info):
+        worker = MemoryWorker()
+        worker.device_info = info
+        return ModelsStore(worker)
+
+    def test_older_firmware_gets_the_trainer_model_without_buttons(self):
+        store = self._store_with({"button_channels": False, "mode_rates": False})
+        added = ensure_default_model(store)
+        model = store.read_model(0)
+        self.assertEqual((model["d10_function"], model["d7_function"], model["ch5_rate_mode"]), (0, 0, 0))
+        self.assertEqual(added["d10_function"], 0)
+        self.assertEqual(model["rates"], [100, 30, 100, 100])
+
+    def test_student_radio_keeps_d10_for_training(self):
+        store = self._store_with({"button_channels": True, "mode_rates": True, "radio_role": "STUDENT"})
+        ensure_default_model(store)
+        self.assertEqual(store.read_model(0)["d10_function"], 0)
+
     def test_existing_models_are_left_alone(self):
         store = ModelsStore(MemoryWorker())
         hdr = store.ensure_header()
