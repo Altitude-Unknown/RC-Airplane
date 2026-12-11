@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from board_test import core, devices, rx_board, tx_board
+from board_test import core, devices, fc_board, rx_board, tx_board
 from board_test.channels import ChannelTracker
 from board_test.core import FAIL, PASS, SKIP, WARN, Check, Ui
 
@@ -233,6 +233,7 @@ class TxRunTests(unittest.TestCase):
         fake = FakeSerial(m0.respond)
         with mock.patch.object(devices, "tx_ports", return_value=[port]), \
                 mock.patch.object(devices, "rx_ports", return_value=[]), \
+                mock.patch.object(devices, "esp_ports", return_value=[]), \
                 mock.patch.object(devices, "ble_available", return_value=False), \
                 mock.patch.object(devices.LineDevice, "__init__",
                                   lambda self, dev, baud=115200, serial_factory=None: setattr(self, "ser", fake)):
@@ -302,6 +303,220 @@ class TxRunTests(unittest.TestCase):
         self.assertEqual(r["display"].status, SKIP)
 
 
+class TxModeTests(unittest.TestCase):
+    """The radio and Bluetooth checks wait for the right power-up mode."""
+
+    def test_radio_check_comes_before_bluetooth(self):
+        ids = [c.id for c in tx_board.make_checks()]
+        self.assertLess(ids.index("radio_tx"), ids.index("bluetooth"))
+
+    def test_mode_from_status(self):
+        st = devices.fields("STATUS student_link=disconnected role=MASTER mode=FLIGHT mode_age_ms=108 mac=9A")
+        self.assertEqual(tx_board.mode_from_status(st), "FLIGHT")
+        self.assertEqual(tx_board.mode_from_status({"mode": "SIMULATOR", "mode_age_ms": "400"}), "SIMULATOR")
+        self.assertEqual(tx_board.mode_from_status({"mode": "FLIGHT", "mode_age_ms": "4294967295"}), "OFF")
+        self.assertEqual(tx_board.mode_from_status({"mode": "UNKNOWN", "mode_age_ms": "10"}), "OFF")
+        self.assertIsNone(tx_board.mode_from_status({}))
+
+    def run_radio(self, modes, answer, role="MASTER"):
+        """run_radio_tx with the ESP32 reporting each mode in turn (None = no ESP32 port).
+
+        answer(text, buttons) returns the button to press, or None."""
+        ui = Ui(tx_board.make_checks())
+        seq = list(modes)
+        prompts = []
+
+        def read(_self):
+            return seq.pop(0) if len(seq) > 1 else seq[0]
+        with mock.patch.object(tx_board.EspModeReader, "read", read), \
+                mock.patch.object(devices, "rx_ports", return_value=[]):
+            def record():
+                while not ui.stopped:
+                    try:
+                        event = ui.events.get(timeout=0.05)
+                    except Exception:
+                        continue
+                    if event[0] == "prompt":
+                        prompts.append((event[1], event[2], tuple(event[3])))
+                        choice = answer(event[2], tuple(event[3]))
+                        if choice:
+                            ui.press(choice)
+            threading.Thread(target=record, daemon=True).start()
+            done = threading.Event()
+
+            def work():
+                try:
+                    tx_board.run_radio_tx(ui, role)
+                finally:
+                    ui.stop()
+                    done.set()
+            threading.Thread(target=work, daemon=True).start()
+            self.assertTrue(done.wait(15))
+        return {c.id: c for c in ui.results()}["radio_tx"], prompts
+
+    def test_radio_waits_until_the_tx_leaves_simulator_mode(self):
+        result, prompts = self.run_radio(["SIMULATOR", "SIMULATOR", "OFF", "FLIGHT"],
+                                         lambda text, _: "Skip" if "Plug any receiver" in text else None)
+        texts = [t for title, t, _ in prompts if title == "Radio transmit"]
+        self.assertIn("in simulator mode now", texts[0])
+        self.assertTrue(any("is off" in t for t in texts))
+        # Only after FLIGHT does it ask for a receiver.
+        self.assertIn("Plug any receiver", texts[-1])
+        self.assertTrue(all("Plug any receiver" not in t for t in texts[:-1]))
+        self.assertEqual(result.detail, "no receiver connected")
+
+    def test_without_the_esp32_the_person_confirms(self):
+        result, prompts = self.run_radio([None], lambda text, buttons: "Continue" if "Continue" in buttons
+                                         else "Skip")
+        self.assertIn("ESP32 USB port (10)", prompts[0][1])
+        self.assertIn("Plug any receiver", prompts[-1][1])
+        self.assertEqual(result.detail, "no receiver connected")
+
+    def test_student_transmitter_skips_the_radio(self):
+        result, prompts = self.run_radio(["FLIGHT"], lambda *_: None, role="STUDENT")
+        self.assertEqual(result.status, SKIP)
+        self.assertIn("student", result.detail)
+        self.assertEqual(prompts, [])
+
+
+class ConfigModeWaitTests(unittest.TestCase):
+    """Switching the transmitter on in the wrong mode is not a fault."""
+
+    def wait(self, modes, opens, answer):
+        ui = Ui(tx_board.make_checks())
+        port = SimpleNamespace(device="/dev/fake-tx", serial_number="0123456789ABCDEF")
+        seq, opened = list(modes), list(opens)
+        prompts, result = [], {}
+
+        def read(_self):
+            return seq.pop(0) if len(seq) > 1 else seq[0]
+
+        def open_config(_ui, _port, timeout=6):
+            return opened.pop(0) if len(opened) > 1 else opened[0]
+        with mock.patch.object(tx_board.EspModeReader, "read", read), \
+                mock.patch.object(tx_board, "open_config", open_config), \
+                mock.patch.object(devices, "tx_ports", return_value=[port]), \
+                mock.patch.object(devices, "samba_version", return_value=None):
+            def record():
+                while not ui.stopped:
+                    try:
+                        event = ui.events.get(timeout=0.05)
+                    except Exception:
+                        continue
+                    if event[0] == "prompt":
+                        prompts.append(event[2])
+                        choice = answer(event[1], event[2])
+                        if choice:
+                            ui.press(choice)
+            threading.Thread(target=record, daemon=True).start()
+            done = threading.Event()
+
+            def work():
+                try:
+                    result["dev"] = tx_board.wait_for_config_mode(ui, port)[0]
+                finally:
+                    ui.stop()
+                    done.set()
+            threading.Thread(target=work, daemon=True).start()
+            self.assertTrue(done.wait(15))
+        return result.get("dev"), {c.id: c for c in ui.results()}, prompts
+
+    def test_waits_through_power_cycles_until_config_mode(self):
+        dev, r, prompts = self.wait(["SIMULATOR", "SIMULATOR", "OFF", "FLIGHT", "CONFIG"],
+                                    [None, None, None, None, "DEV"], lambda *_: None)
+        self.assertEqual(dev, "DEV")
+        self.assertIn("in simulator mode, not in Config Mode", prompts[0])
+        self.assertTrue(any("is off" in t for t in prompts))
+        self.assertNotEqual(r["usb"].status, FAIL)
+
+    def test_stopping_while_waiting_is_not_a_failure(self):
+        dev, r, _ = self.wait(["FLIGHT"], [None],
+                              lambda title, _: "Stop test" if title == "Waiting for Config Mode" else None)
+        self.assertIsNone(dev)
+        self.assertEqual(r["usb"].status, SKIP)
+        self.assertNotIn(FAIL, {c.status for c in r.values()})
+
+    def test_silent_in_config_mode_is_a_failure(self):
+        def answer(title, _):
+            return {"Waiting for Config Mode": "It is in Config Mode", "The M0 does not answer": "Stop test"}.get(title)
+        dev, r, _ = self.wait([None], [None], answer)
+        self.assertIsNone(dev)
+        self.assertEqual(r["usb"].status, FAIL)
+        self.assertIn("ESP32", r["usb"].fixes[1])
+
+
+class FakeFcLink:
+    """Just enough of fc_board.Link for the LED checks."""
+
+    def __init__(self, lamp=True, fix_type=1):
+        import fc_board_test as fbt
+        self.tel = fbt.Telemetry()
+        self.tel.last["GPS_RAW_INT"] = SimpleNamespace(fix_type=fix_type)
+        self.lamp, self.sent, self.pending = lamp, [], None
+        link = self
+
+        class Mav:
+            def command_long_send(self, _sys, _comp, command, _conf, p1, *rest):
+                link.sent.append((command, p1))
+                link.pending = command
+        self.m = SimpleNamespace(target_system=1, target_component=1, mav=Mav())
+
+    def pump(self, seconds):
+        if self.pending is not None:
+            self.tel.last["COMMAND_ACK"] = SimpleNamespace(command=self.pending, result=0 if self.lamp else 3)
+            self.pending = None
+
+
+class FcLedTests(unittest.TestCase):
+    def leds(self, lamp_marked, status_marked, lamp=True, fix_type=1, imu=PASS):
+        ui = Ui(fc_board.make_checks())
+        for cid in ("imu", "baro", "compass"):
+            ui.set(cid, PASS)
+        ui.set("imu", imu)
+        link = FakeFcLink(lamp=lamp, fix_type=fix_type)
+        answer_prompts(ui, {"LED lamp test": {"button": "Done", "marked": lamp_marked},
+                            "Health LEDs": {"button": "Done", "marked": status_marked}})
+        fc_board.run_leds(ui, link)
+        ui.stop()
+        return ui.checks["leds"], ui.checks["led_status"], link
+
+    def test_lamp_test_lights_every_led_then_turns_off(self):
+        lamp, status, link = self.leds([0, 1, 2, 3, 4], [0, 1, 2, 4])
+        self.assertEqual(lamp.status, PASS)
+        self.assertEqual(link.sent[0], (fc_board.LAMP_TEST_CMD, fc_board.LAMP_TEST_SECONDS))
+        self.assertEqual(link.sent[-1], (fc_board.LAMP_TEST_CMD, 0))
+        self.assertEqual(status.status, PASS)
+        self.assertIn("GPS off, as it should be without a 3D fix", status.detail)
+
+    def test_dark_led_in_lamp_test_fails_with_its_pin(self):
+        lamp, status, _ = self.leds([0, 2, 3, 4], [0, 2, 4])     # BARO dark
+        self.assertEqual(lamp.status, FAIL)
+        self.assertIn("PB14", lamp.fixes[0])
+        self.assertEqual(status.status, PASS)                    # not blamed twice
+        self.assertIn("BARO not compared", status.detail)
+
+    def test_gps_lit_without_a_fix_is_wrong(self):
+        _, status, _ = self.leds([0, 1, 2, 3, 4], [0, 1, 2, 3, 4])
+        self.assertEqual(status.status, FAIL)
+        self.assertIn("GPS", status.detail)
+        self.assertIn("should be off", status.fixes[0])
+
+    def test_gps_off_with_a_fix_is_wrong(self):
+        _, status, _ = self.leds([0, 1, 2, 3, 4], [0, 1, 2, 4], fix_type=3)
+        self.assertEqual(status.status, FAIL)
+        self.assertIn("not swapped", status.fixes[0])
+
+    def test_failed_sensor_led_off_is_correct(self):
+        _, status, _ = self.leds([0, 1, 2, 3, 4], [1, 2, 4], imu=FAIL)
+        self.assertEqual(status.status, PASS)
+
+    def test_old_image_skips_the_lamp_test_but_checks_status(self):
+        lamp, status, _ = self.leds([], [0, 1, 4], lamp=False)   # MAG off though the compass passed
+        self.assertEqual(lamp.status, SKIP)
+        self.assertEqual(status.status, FAIL)
+        self.assertIn("PB12", status.fixes[0])
+
+
 class BootloaderAndBluetoothTests(unittest.TestCase):
     def samba(self, line):
         # The bootloader answers 'V#' (after '#') with its version; the Tx firmware answers ERR.
@@ -319,6 +534,7 @@ class BootloaderAndBluetoothTests(unittest.TestCase):
         port = SimpleNamespace(device="/dev/fake-tx", serial_number="0123456789ABCDEF")
         silent = FakeSerial(lambda line: None)
         with mock.patch.object(devices, "tx_ports", return_value=[port]), \
+                mock.patch.object(devices, "esp_ports", return_value=[]), \
                 mock.patch.object(devices, "samba_version", return_value="v1.1 Altitude"), \
                 mock.patch.object(tx_board, "open_config", return_value=None), \
                 mock.patch.object(devices.LineDevice, "__init__",

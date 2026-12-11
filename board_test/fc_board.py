@@ -5,7 +5,9 @@ fc_board_test.py (IMU, baro, compass, I2C, GPS detected, the onboard
 receiver's radio chip and its SBUS link to the STM32). They need the factory
 test image, which the app offers to install. Then, with the person's help:
 a GPS 3D fix, a bound transmitter driving every RC channel, the arming
-button and the board's health LEDs. At the end it offers to put the flight
+button and the board's health LEDs: first a lamp test (the factory test image
+turns every LED on, proving the LEDs work), then whether each LED shows its
+sensor's real state. At the end it offers to put the flight
 image back.
 """
 from __future__ import annotations
@@ -34,6 +36,11 @@ RC_CHANNELS = [  # (key, label, kind)
 ]
 
 LEDS = ["IMU", "BARO", "MAG", "GPS (blinking or solid)", "PWR"]
+LAMP_LEDS = ["IMU", "BARO", "MAG", "GPS", "PWR"]
+LED_PINS = {"IMU": "PB15", "BARO": "PB14", "GPS": "PB13", "MAG": "PB12"}
+# The factory test image's lamp test: MAV_CMD_USER_1, param1 = seconds on.
+LAMP_TEST_CMD = 31010
+LAMP_TEST_SECONDS = 20
 
 AUTO_IDS = ["imu", "baro", "compass", "gps", "i2c", "rx_radio", "rx_link"]
 
@@ -55,7 +62,8 @@ def make_checks() -> list[Check]:
                enumerate(RC_CHANNELS)]
     checks += [
         Check("arm_button", "Arming button"),
-        Check("leds", "Health LEDs"),
+        Check("leds", "Health LEDs light (lamp test)"),
+        Check("led_status", "Health LEDs show sensor status"),
     ]
     return checks
 
@@ -155,22 +163,19 @@ def _run(ui: Ui, link: Link):
                         "hides the rest. Install the factory test firmware for a full test? Parameters and "
                         "calibrations are kept.\n\nThe app offers to put the flight firmware back at the end.",
                         ("Install", "Test without it"))
-        if answer == "Install":
-            ui.running("image", "flashing ...")
-            ui.show("Installing", "Flashing the factory test firmware. Do not unplug the board ...", ())
-            link.close()
-            try:
-                fbt.flash(fbt.TEST_IMAGE)
-            except SystemExit as exc:
-                ui.set("image", FAIL, str(exc), ["Unplug and replug the board, then run the test again."])
-                ui.skip_pending("flashing failed")
-                return
-            installed_test_image = True
-            if not _connect(ui, link):
-                ui.skip_pending("no MAVLink connection")
-                return
-            collect(ui, link)
-            factory = any(t.startswith("ASCEND FACTORY TEST") for t in link.tel.texts)
+    elif not lamp_test(link, 0):
+        # An older factory image: it cannot run the LED lamp test.
+        answer = ui.ask("Update the factory test firmware?",
+                        "This board has an older factory test firmware without the LED lamp test. Install the "
+                        "current one? Parameters and calibrations are kept.", ("Install", "Test without it"))
+    else:
+        answer = None
+    if answer == "Install":
+        installed = install_test_image(ui, link)
+        if installed is None:
+            return
+        installed_test_image = True
+        factory = installed
     if factory:
         ui.set("image", PASS, "ASCEND FACTORY TEST image is running")
     else:
@@ -188,8 +193,26 @@ def _run(ui: Ui, link: Link):
         if ui.checks["rx_radio"].status != PASS:
             ui.set("rx_radio", PASS, "receives the bound transmitter")
     run_arm_button(ui, link)
-    run_leds(ui)
+    run_leds(ui, link)
     offer_flight_image(ui, link, factory or installed_test_image)
+
+
+def install_test_image(ui: Ui, link: Link):
+    """Flash the factory test image and reconnect. Returns whether it runs, or None if stopped."""
+    ui.running("image", "flashing ...")
+    ui.show("Installing", "Flashing the factory test firmware. Do not unplug the board ...", ())
+    link.close()
+    try:
+        fbt.flash(fbt.TEST_IMAGE)
+    except SystemExit as exc:
+        ui.set("image", FAIL, str(exc), ["Unplug and replug the board, then run the test again."])
+        ui.skip_pending("flashing failed")
+        return None
+    if not _connect(ui, link):
+        ui.skip_pending("no MAVLink connection")
+        return None
+    collect(ui, link)
+    return any(t.startswith("ASCEND FACTORY TEST") for t in link.tel.texts)
 
 
 def run_auto(ui: Ui, link: Link):
@@ -336,31 +359,125 @@ def run_arm_button(ui: Ui, link: Link):
         "The button only works in MANUAL or FBWA with the throttle at zero and a live transmitter."])
 
 
-def run_leds(ui: Ui):
-    ui.running("leds")
-    ui.show("Health LEDs", "Look at the board's LEDs. Click each one that is lit, then press Done.\n"
-                           "IMU, BARO and MAG light when that sensor is healthy; GPS blinks with a 3D fix and goes "
-                           "solid when ready to arm.", ("Done", "Skip"))
-    ui.live("checklist", LEDS)
-    choice = ui.choice()
+def lamp_test(link: Link, seconds: float):
+    """Ask the board to light every health LED. Returns True if it accepted."""
+    link.tel.last.pop("COMMAND_ACK", None)
+    link.m.mav.command_long_send(link.m.target_system, link.m.target_component, LAMP_TEST_CMD,
+                                 0, seconds, 0, 0, 0, 0, 0, 0)
+    end = time.monotonic() + 2
+    while time.monotonic() < end:
+        link.pump(0.1)
+        ack = link.tel.last.get("COMMAND_ACK")
+        if ack is not None and ack.command == LAMP_TEST_CMD:
+            return ack.result == 0  # MAV_RESULT_ACCEPTED
+    return False
+
+
+def ask_lit(ui: Ui, title: str, text: str, names: list[str], keep_on=None):
+    """Checklist of LEDs; returns the set of names marked lit, or None if skipped.
+
+    keep_on, if given, is called every few seconds while the question is open
+    (to keep the lamp test running).
+    """
+    ui.show(title, text, ("Done", "Skip"))
+    ui.live("checklist", names)
+    last = time.monotonic()
+    while True:
+        choice = ui.poll()
+        if choice is not None:
+            break
+        if keep_on and time.monotonic() - last > 8:
+            keep_on()
+            last = time.monotonic()
+        ui.sleep(0.1)
     ui.live("clear", None)
     button = choice.get("button") if isinstance(choice, dict) else choice
     if button == "Skip":
-        ui.set("leds", SKIP, "skipped")
-        return
+        return None
     marked = set(choice.get("marked", [])) if isinstance(choice, dict) else set()
-    off = [LEDS[i].split(" ")[0] for i in range(len(LEDS)) if i not in marked]
-    if not off:
-        ui.set("leds", PASS, "all lit")
-        return
-    fixes = []
-    for name in off:
-        sensor = {"IMU": "imu", "BARO": "baro", "MAG": "compass", "GPS": "gps_fix"}.get(name)
-        if sensor and ui.checks[sensor].status != PASS:
-            fixes.append(f"{name}: expected off, because that check did not pass.")
+    return {names[i].split(" ")[0] for i in marked}
+
+
+def run_leds(ui: Ui, link: Link):
+    """Two LED checks: do the LEDs work (lamp test), and do they show the truth."""
+    ui.running("leds")
+    lamp_ok = None
+    if link.m is not None and lamp_test(link, LAMP_TEST_SECONDS):
+        lit = ask_lit(ui, "LED lamp test", "Every LED on the board should be on now.\n"
+                                           "Click each one that is lit, then press Done.", LAMP_LEDS,
+                      keep_on=lambda: lamp_test(link, LAMP_TEST_SECONDS))
+        lamp_test(link, 0)
+        if lit is None:
+            ui.set("leds", SKIP, "skipped")
         else:
-            fixes.append(f"{name}: check the LED's orientation, its resistor and joints.")
-    ui.set("leds", FAIL, "not lit: " + ", ".join(off), fixes)
+            lamp_ok = lit
+            dark = [n for n in LAMP_LEDS if n not in lit]
+            if dark:
+                ui.set("leds", FAIL, "not lit: " + ", ".join(dark), [
+                    f"{n}: check the LED's orientation, its resistor and joints" +
+                    (f", and the STM32 pin {LED_PINS[n]}." if n in LED_PINS else
+                     "; PWR is lit straight from 3.3 V, so also check the 3.3 V supply.") for n in dark])
+            else:
+                ui.set("leds", PASS, "every LED lit")
+    else:
+        ui.set("leds", SKIP, "this firmware has no lamp test", [
+            "Run the test again and install the factory test firmware from this app version: it can turn every "
+            "LED on. The status check below still tests the LEDs that should be lit."])
+    run_led_status(ui, link, lamp_ok)
+
+
+def expected_leds(ui: Ui, link: Link) -> dict:
+    """What each LED should show now: True (lit), False (off) or None (unknown)."""
+    def state(check_id):
+        status = ui.checks[check_id].status
+        return True if status == PASS else False if status == FAIL else None
+    gps = link.tel.last.get("GPS_RAW_INT") if link.m is not None else None
+    return {"IMU": state("imu"), "BARO": state("baro"), "MAG": state("compass"),
+            "GPS": (gps.fix_type >= 3) if gps is not None else None, "PWR": True}
+
+
+def run_led_status(ui: Ui, link: Link, lamp_ok):
+    ui.running("led_status")
+    if link.m is not None:
+        link.pump(1.5)       # fresh GPS state after the lamp test
+    lit = ask_lit(ui, "Health LEDs", "Now each LED shows its sensor. Click each one that is lit (GPS counts "
+                                     "if it blinks), then press Done.\n"
+                                     "IMU, BARO and MAG light when that sensor is healthy; GPS blinks with a 3D "
+                                     "fix and goes solid when ready to arm.", LEDS)
+    if lit is None:
+        ui.set("led_status", SKIP, "skipped")
+        return
+    expected = expected_leds(ui, link)
+    wrong, notes, fixes = [], [], []
+    for name, want in expected.items():
+        on = name in lit
+        if want is None:
+            notes.append(f"{name} not compared (state unknown)")
+            continue
+        if on == want:
+            if name == "GPS" and not want:
+                notes.append("GPS off, as it should be without a 3D fix")
+            continue
+        if lamp_ok is not None and name not in lamp_ok:
+            notes.append(f"{name} not compared (it failed the lamp test)")
+            continue
+        wrong.append(name)
+        if on:
+            fixes.append(f"{name} is lit but should be off: look for a short at the LED or its pin "
+                         f"{LED_PINS.get(name, '')}, or LEDs swapped with each other.")
+        elif name == "PWR":
+            fixes.append("PWR is off: check the 3.3 V supply, the LED and its resistor.")
+        else:
+            fixes.append(f"{name} should be lit (that check passed) but is off: " +
+                         ("it lit in the lamp test, so check that the LEDs are not swapped with each other."
+                          if lamp_ok is not None else
+                          f"check the LED's orientation, its resistor and joints, and the STM32 pin "
+                          f"{LED_PINS.get(name, '')}."))
+    detail = "; ".join(notes)
+    if wrong:
+        ui.set("led_status", FAIL, "wrong: " + ", ".join(wrong) + (f"; {detail}" if detail else ""), fixes)
+    else:
+        ui.set("led_status", PASS, "every LED matches its sensor" + (f"; {detail}" if detail else ""))
 
 
 def offer_flight_image(ui: Ui, link: Link, test_image_on: bool):

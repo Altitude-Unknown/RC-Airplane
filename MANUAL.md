@@ -1234,8 +1234,9 @@ latest result for every board, marking those that passed as READY.
 transmitter, receiver and flight controller now; the other boards are listed
 but not built yet. Plug a board in and it recognizes it by its USB ID, runs
 every automatic check, then asks for the steps that need a person (move the
-sticks, press each button, confirm the speaker and display, restart in
-simulator mode for Bluetooth, get a GPS fix, drive the FC's channels from a
+sticks, press each button, confirm the speaker and display, switch on
+normally next to a receiver to prove the radio transmits, restart in simulator
+mode for Bluetooth, get a GPS fix, drive the FC's channels from a
 bound transmitter). It ends with a pass/fail list and what to fix, and saves
 every run. See `board_test/README.md` for each check.
 

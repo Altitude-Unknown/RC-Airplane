@@ -212,11 +212,15 @@ class App:
             text = "No failures, but some checks were skipped. Run the test again to finish them."
         self._prompt("Test finished", text, ())
         self._set_fixes(self._all_fixes(checks))
-        try:
-            path = log_run(self.board.KEY, ui.board_id or "unknown", checks, ui.board_note)
-            ui.log(f"Saved to {path}")
-        except OSError as exc:
-            ui.log(f"Could not save the result: {exc}")
+        if all(c.status in (SKIP, PENDING) for c in checks):
+            # Nothing was tested (e.g. stopped while waiting for Config Mode): keep the history clean.
+            ui.log("Nothing was tested, so this run was not saved.")
+        else:
+            try:
+                path = log_run(self.board.KEY, ui.board_id or "unknown", checks, ui.board_note)
+                ui.log(f"Saved to {path}")
+            except OSError as exc:
+                ui.log(f"Could not save the result: {exc}")
         self.save_btn.state(["!disabled"])
         self.start_btn.state(["!disabled"])
         self.stop_btn.state(["disabled"])
