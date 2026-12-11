@@ -1,19 +1,40 @@
-RC Configurator defaults that save setup time on new transmitters. The
-ASCEND Board Test and the transmitter, receiver and flight controller firmware
-are unchanged from 2026.12.11.1.
+One release for every ASCEND app. From this version on, the RC Configurator,
+ASCEND Flight Control and the ASCEND Board Test are built and published
+together, with the same version number, alongside the transmitter, receiver
+and flight controller firmware. The apps and firmware themselves are
+unchanged from RC Configurator 2026.12.11.2, Flight Control 2026.12.11.1 and
+Board Test 2026.12.11.1.
 
-- **Role after flashing.** Flashing a transmitter's ESP32 used to erase its
-  Instructor / Student role, leaving it stuck in Config Mode. The configurator
-  now reads the role first and sets it again afterward: a Student stays a
-  Student, and a new or unconfigured board becomes Instructor (Master).
+Recent changes, now in all three apps where they apply:
+
+- **Role after flashing.** Flashing a transmitter's ESP32 keeps a Student a
+  Student; any other board becomes Instructor (Master), so a freshly flashed
+  transmitter no longer sticks in Config Mode.
 - **Trainer model.** Connecting to a transmitter with no models adds a
-  "Trainer" model and makes it active: random bind code, 40% expo on aileron,
-  elevator and rudder, and a 30% aileron rate. Existing models are untouched.
-- **No throttle rates or expo.** The channel table no longer offers rate or
-  expo for throttle, and every saved model uses full-range, linear throttle.
-  Loading and saving an older model that had throttle rate or expo resets
-  them.
+  "Trainer" model: random bind code, 40% expo on aileron, elevator and rudder,
+  and a 30% aileron rate.
+- **No throttle rates or expo.** Throttle is always full-range and linear.
+- **Board Test:** the transmitter's radio is checked before Bluetooth and the
+  app waits for the right mode instead of failing; the flight controller has a
+  lamp test plus a separate check that each LED shows its sensor's status.
 
-Includes macOS Apple Silicon ARM64, Windows x64 and Raspberry Pi ARM64 apps
-for both the RC Configurator and the ASCEND Board Test, plus firmware and the
-SHA-256 manifest.
+ASCEND Flight Control is a **beta**: back up your settings (**Aircraft
+Settings → Save Backup…**) before changing anything.
+
+## Download
+
+| App | Mac (Apple silicon) | Windows 10/11 (64-bit) | Raspberry Pi 4/5 (64-bit) |
+| --- | --- | --- | --- |
+| RC Configurator | `Altitude-Unknown-RC-Configurator-macOS-ARM64.zip` | `Altitude-Unknown-RC-Configurator-Windows-x64.zip` | `Altitude-Unknown-RC-Configurator-Raspberry-Pi-ARM64.zip` |
+| ASCEND Flight Control | `ASCEND-Flight-Control-macOS-ARM64.zip` | `ASCEND-Flight-Control-Windows-x64.zip` | `ASCEND-Flight-Control-Raspberry-Pi-ARM64.zip` |
+| ASCEND Board Test | `ASCEND-Board-Test-macOS-ARM64.zip` | `ASCEND-Board-Test-Windows-x64.zip` | `ASCEND-Board-Test-Raspberry-Pi-ARM64.zip` |
+
+**Mac:** unzip, drag the app into Applications, and open it.
+**Windows:** unzip and run the `.exe`. If Windows shows "Windows protected
+your PC", click **More info → Run anyway**.
+**Raspberry Pi:** unzip and run the app. ASCEND Flight Control also has an
+`./install.sh` that adds it to the Programming menu. To use USB, your user
+must be in the `dialout` group.
+
+The firmware files and the SHA-256 manifest are attached too; the RC
+Configurator's firmware updater downloads them for you.

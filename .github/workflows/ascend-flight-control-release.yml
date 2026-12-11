@@ -1,18 +1,11 @@
-name: ASCEND Flight Control Release
+name: ASCEND Flight Control Pull Request Build
 
 # Pull requests that touch the app: build all three platforms and run the
-# built app's --self-test (no signing, nothing published).
-# A flight-control-v<version> tag: the same, plus macOS signing and
-# notarization, then a GitHub release.
-#
-# The RC Configurator finds its firmware through this repository's "latest"
-# release, so ASCEND Flight Control releases are never marked latest; the
-# release job checks that afterwards.
+# built app's --self-test (no signing, nothing published). Releases are made
+# by transmitter-gui-release.yml, which builds this app with the RC
+# Configurator and the Board Test from one transmitter-gui-v<version> tag.
 
 on:
-  push:
-    tags:
-      - "flight-control-v*"
   pull_request:
     paths:
       - "ascend_flight_control/**"
@@ -21,18 +14,9 @@ on:
       - "fram_gui_models.py"
       - "firmware_updater.py"
       - "requirements.txt"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag to build and publish (flight-control-v...)"
-        required: true
-        type: string
 
 permissions:
-  contents: write
-
-env:
-  RELEASE_TAG: ${{ github.event.inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+  contents: read
 
 jobs:
   validate:
@@ -40,8 +24,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -50,14 +32,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y python3-tk xvfb
           python -m pip install -r requirements.txt
-      - name: Check the tag matches the app version
-        if: env.RELEASE_TAG != ''
-        run: |
-          VERSION="$(python -c "import sys; sys.path.insert(0, 'ascend_flight_control'); from version import APP_VERSION; print(APP_VERSION)")"
-          if [ "$RELEASE_TAG" != "flight-control-v$VERSION" ]; then
-            echo "::error::Tag $RELEASE_TAG does not match ascend_flight_control/version.py ($VERSION)."
-            exit 1
-          fi
       - name: ASCEND Flight Control tests
         working-directory: ascend_flight_control
         run: python -m unittest test_airspace test_location test_calibration test_mission_mavlink test_params test_grid_survey
@@ -87,8 +61,6 @@ jobs:
             asset_name: ASCEND-Flight-Control-Raspberry-Pi-ARM64.zip
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -132,47 +104,6 @@ jobs:
           if (Test-Path $env:ASCEND_SELFTEST_LOG) { Get-Content $env:ASCEND_SELFTEST_LOG }
           if ($p.ExitCode -ne 0) { Write-Error "Self-test failed (exit $($p.ExitCode))"; exit 1 }
 
-      - name: Import Apple Developer ID certificate
-        if: runner.os == 'macOS' && env.RELEASE_TAG != ''
-        env:
-          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
-        run: |
-          for name in MACOS_CERTIFICATE_BASE64 MACOS_CERTIFICATE_PASSWORD MACOS_KEYCHAIN_PASSWORD; do
-            if [ -z "${!name}" ]; then echo "::error::$name is required to sign the macOS release."; exit 1; fi
-          done
-          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
-          CERTIFICATE_PATH="$RUNNER_TEMP/developer-id.p12"
-          echo "$MACOS_CERTIFICATE_BASE64" | base64 --decode > "$CERTIFICATE_PATH"
-          security create-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security import "$CERTIFICATE_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -n 1)"
-          if [ -z "$IDENTITY" ]; then echo "::error::No Developer ID Application identity in the certificate."; exit 1; fi
-          echo "APPLE_DETECTED_SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
-
-      - name: Sign and notarize macOS app
-        if: runner.os == 'macOS' && env.RELEASE_TAG != ''
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-        run: |
-          # --deep also signs the bundled native helper (native/libascend_mac.dylib) and bossac.
-          # The entitlements allow Core Location under the hardened runtime (map starts at your location).
-          codesign --force --deep --options runtime --timestamp --entitlements ascend_flight_control/packaging/entitlements.plist --sign "$APPLE_DETECTED_SIGNING_IDENTITY" "${{ matrix.app_path }}"
-          codesign --verify --deep --strict --verbose=2 "${{ matrix.app_path }}"
-          ditto -c -k --sequesterRsrc --keepParent "${{ matrix.app_path }}" notary-submit.zip
-          xcrun notarytool submit notary-submit.zip --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait
-          xcrun stapler staple "${{ matrix.app_path }}"
-          xcrun stapler validate "${{ matrix.app_path }}"
-          # The signed app must still pass its self-test (hardened runtime + the ctypes pinch helper).
-          "${{ matrix.app_path }}/Contents/MacOS/ASCEND Flight Control" --self-test
-
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: ditto -c -k --sequesterRsrc --keepParent "${{ matrix.app_path }}" "${{ matrix.asset_name }}"
@@ -193,41 +124,3 @@ jobs:
           name: ${{ matrix.asset_name }}
           path: ${{ matrix.asset_name }}
           if-no-files-found: error
-
-  release:
-    name: Publish GitHub release
-    needs: build
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-      - uses: actions/download-artifact@v4
-        with:
-          path: release-assets
-          merge-multiple: true
-      - name: Publish release (pre-release, never "latest")
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TITLE="ASCEND Flight Control ${RELEASE_TAG#flight-control-v} (beta)"
-          NOTES=ascend_flight_control/RELEASE_NOTES.md
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file "$NOTES" \
-              --prerelease --latest=false
-          else
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file "$NOTES" \
-              --prerelease --latest=false
-          fi
-          gh release upload "$RELEASE_TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
-      - name: Check the RC Configurator release is still "latest"
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          LATEST="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
-          echo "Latest release: $LATEST"
-          case "$LATEST" in
-            transmitter-gui-v*) ;;
-            *) echo "::error::releases/latest is $LATEST; the RC Configurator's firmware updater needs a transmitter-gui-v release there."; exit 1 ;;
-          esac
