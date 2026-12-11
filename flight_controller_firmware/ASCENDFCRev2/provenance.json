@@ -20,10 +20,10 @@
     "board": "ASCENDFCRev2Test",
     "board_id": 65093,
     "source_repository": "https://github.com/mwalach76/ardupilot (branch ascend-factory-test)",
-    "source_commit": "e32430f4f6d9100c0a4d15e3da0e0bd9f61b69bd",
-    "built": "2026-12-06",
+    "source_commit": "8125c287129ecc7c314b4230938327f0d3c0e8c7",
+    "built": "2026-12-11",
     "build": "Clean build at source_commit (./waf distclean; ./waf configure --board ASCENDFCRev2Test && ./waf plane); arm-none-eabi-gcc 10-2020-q4-major",
-    "sha256": "c95561b35422ed63f23376dd5128394a7645955d58023b21fdb44bb56c117cda",
-    "notes": "Bench test image for fc_board_test.py; NOT for flight and never installed by the configurator (the release only packages arduplane.apj). Startup continues without a barometer, sensors keep updating if the IMU fails, and every 5 s it reports the LSM6DSO32 ID, MS5611 PROM and an I2C1 scan. Same source (byte-identical build size) was used on four boards on 2026-12-05/06; it correctly passed working IMU/baro/GPS and reported IMU, baro and compass solder faults."
+    "sha256": "529039cc90bb92aa7f6b486901f9bfb80db4046cca3988659939b730e2f291ca",
+    "notes": "Bench test image for fc_board_test.py; NOT for flight and never installed by the configurator (the release only packages arduplane.apj). Startup continues without a barometer, sensors keep updating if the IMU fails, and every 5 s it reports the LSM6DSO32 ID, MS5611 PROM and an I2C1 scan. Same source (byte-identical build size) was used on four boards on 2026-12-05/06; it correctly passed working IMU/baro/GPS and reported IMU, baro and compass solder faults. 2026-12-11 (8125c28712): adds the LED lamp test, MAV_CMD_USER_1 with param1 = seconds (at most 30, 0 ends it) turns the IMU, BARO, GPS and MAG LEDs on for the ASCEND Board Test; a development build of the same change was verified on board 3E0030 (command accepted, LEDs lit)."
   }
 }
