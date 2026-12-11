@@ -123,13 +123,13 @@ waypoints; the app warns about this.
 
 ## Releases
 
-Push a tag `flight-control-v<version>` matching `version.py` and
-`.github/workflows/ascend-flight-control-release.yml` builds the Mac (signed
-and notarized), Windows and Raspberry Pi apps, checks each with
-`--self-test`, and publishes a GitHub pre-release. Pull requests that touch
-the app run the same builds without publishing. ASCEND Flight Control
-releases are never marked "latest": the RC Configurator finds its firmware
-through the latest release. Build locally with:
+ASCEND Flight Control is released with the RC Configurator and the ASCEND
+Board Test: set `version.py` to the shared version and push a tag
+`transmitter-gui-v<version>` (see the repository README). The release builds
+the Mac (signed and notarized), Windows and Raspberry Pi apps and checks each
+with `--self-test`. Pull requests that touch the app run the same builds
+through `.github/workflows/ascend-flight-control-release.yml` without
+publishing. Build locally with:Build locally with:
 
 ```bash
 python3 -m PyInstaller --clean --noconfirm "ASCEND Flight Control.spec"   # from RC-Airplane/

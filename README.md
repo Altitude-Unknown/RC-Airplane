@@ -51,15 +51,14 @@ Some tests compile firmware code on the host and need a C++ compiler (`c++`).
 ## Releases
 
 Releases are built by GitHub Actions for macOS (Apple silicon), Windows x64
-and Raspberry Pi ARM64:
-
-- Tag `transmitter-gui-v<version>` for the RC Configurator. It also builds the
-  transmitter and receiver firmware and publishes the flight controller images.
-  This must stay the repository's **latest** release, because the
-  configurator's firmware updater reads it.
-- Tag `flight-control-v<version>` for ASCEND Flight Control (set
-  `ascend_flight_control/version.py` first). These are published as
-  pre-releases.
+and Raspberry Pi ARM64. One tag, `transmitter-gui-v<version>`, builds and
+publishes the RC Configurator, ASCEND Flight Control and the ASCEND Board
+Test, the transmitter and receiver firmware, and the flight controller images
+(`.github/workflows/transmitter-gui-release.yml`). Set the same version in
+`ascend_flight_control/version.py` and `board_test/__init__.py` first; the
+release checks them against the tag. Notes come from `RELEASE_NOTES.md`. The
+release is the repository's **latest**, which the configurator's firmware
+updater reads.
 
 ## License
 

@@ -1,4 +1,10 @@
-name: Altitude Unknown RC Configurator Release
+name: Altitude Unknown RC Release
+
+# One transmitter-gui-v<version> tag publishes every app in this repository
+# (RC Configurator, ASCEND Flight Control, ASCEND Board Test) and the RC and
+# flight controller firmware as the repository's "latest" release, which the
+# RC Configurator's firmware updater reads. ascend_flight_control/version.py
+# and board_test/__init__.py must carry the same version as the tag.
 
 on:
   push:
@@ -28,10 +34,26 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-tk g++
+          sudo apt-get install -y python3-tk g++ xvfb
           python -m pip install -r requirements.txt
+      - name: Check the app versions match the tag
+        shell: bash
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${TAG#transmitter-gui-v}"
+          FC="$(python -c "import sys; sys.path.insert(0, 'ascend_flight_control'); from version import APP_VERSION; print(APP_VERSION)")"
+          BT="$(python -c "from board_test import VERSION; print(VERSION)")"
+          if [ "$FC" != "$VERSION" ] || [ "$BT" != "$VERSION" ]; then
+            echo "::error::Tag $TAG needs ascend_flight_control/version.py ($FC) and board_test/__init__.py ($BT) set to $VERSION."
+            exit 1
+          fi
       - name: Check mode-linked rates, model codecs, buttons, alarms and updater
         run: python -m unittest test_mode_rates test_gui_model_codec test_gui_aircraft_codec test_button_channels test_bind_trim_save test_tx_buzzer test_firmware_updater test_stm32_dfu test_fc_board_test test_board_test test_configurator_defaults
+      - name: ASCEND Flight Control tests
+        working-directory: ascend_flight_control
+        run: python -m unittest test_airspace test_location test_calibration test_mission_mavlink test_params test_grid_survey
+      - name: ASCEND Flight Control self-test from source
+        run: xvfb-run -a python ascend_flight_control/ascend_flight_control.py --self-test
 
   build:
     needs: validate
@@ -278,6 +300,134 @@ jobs:
           path: ${{ matrix.asset_name }}
           if-no-files-found: error
 
+  flight_control:
+    needs: validate
+    name: Build ASCEND Flight Control ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            asset_name: ASCEND-Flight-Control-macOS-ARM64.zip
+            app_path: dist/ASCEND Flight Control.app
+          - name: Windows
+            os: windows-latest
+            asset_name: ASCEND-Flight-Control-Windows-x64.zip
+          - name: Raspberry Pi ARM64
+            # 22.04 (glibc 2.35) so the binary also runs on Raspberry Pi OS Bookworm (glibc 2.36).
+            os: ubuntu-22.04-arm
+            asset_name: ASCEND-Flight-Control-Raspberry-Pi-ARM64.zip
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Linux GUI libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk tk-dev zip xvfb
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Set up Arduino CLI for the receiver flashing tool
+        uses: arduino/setup-arduino-cli@v2
+      - name: Stage native BOSSA receiver flashing tool
+        shell: bash
+        run: |
+          arduino-cli core update-index --additional-urls https://adafruit.github.io/arduino-board-index/package_adafruit_index.json
+          arduino-cli core install adafruit:samd@1.7.10 --additional-urls https://adafruit.github.io/arduino-board-index/package_adafruit_index.json
+          BOSSAC_PATH="$(find "$HOME" -type f \( -name bossac -o -name bossac.exe \) -path '*/packages/adafruit/tools/bossac/*' | head -n 1)"
+          test -n "$BOSSAC_PATH" -a -f "$BOSSAC_PATH"
+          mkdir -p tools
+          if [[ "$BOSSAC_PATH" == *.exe ]]; then cp "$BOSSAC_PATH" tools/bossac.exe; else cp "$BOSSAC_PATH" tools/bossac; fi
+
+      - name: Build app
+        run: python -m PyInstaller --clean --noconfirm "ASCEND Flight Control.spec"
+
+      - name: Self-test the built app (macOS)
+        if: runner.os == 'macOS'
+        run: '"dist/ASCEND Flight Control.app/Contents/MacOS/ASCEND Flight Control" --self-test'
+      - name: Self-test the built app (Raspberry Pi)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a "dist/ASCEND Flight Control" --self-test
+      - name: Self-test the built app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:ASCEND_SELFTEST_LOG = "$env:RUNNER_TEMP\selftest.log"
+          $p = Start-Process -FilePath "dist\ASCEND-Flight-Control.exe" -ArgumentList "--self-test" -Wait -PassThru
+          if (Test-Path $env:ASCEND_SELFTEST_LOG) { Get-Content $env:ASCEND_SELFTEST_LOG }
+          if ($p.ExitCode -ne 0) { Write-Error "Self-test failed (exit $($p.ExitCode))"; exit 1 }
+
+      - name: Import Apple Developer ID certificate
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+        run: |
+          for name in MACOS_CERTIFICATE_BASE64 MACOS_CERTIFICATE_PASSWORD MACOS_KEYCHAIN_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::$name is required to sign the macOS release."; exit 1; fi
+          done
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          CERTIFICATE_PATH="$RUNNER_TEMP/developer-id.p12"
+          echo "$MACOS_CERTIFICATE_BASE64" | base64 --decode > "$CERTIFICATE_PATH"
+          security create-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERTIFICATE_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -n 1)"
+          if [ -z "$IDENTITY" ]; then echo "::error::No Developer ID Application identity in the certificate."; exit 1; fi
+          echo "APPLE_DETECTED_SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Sign and notarize macOS app
+        if: runner.os == 'macOS'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          # --deep also signs the bundled native helper (native/libascend_mac.dylib) and bossac.
+          # The entitlements allow Core Location under the hardened runtime (map starts at your location).
+          codesign --force --deep --options runtime --timestamp --entitlements ascend_flight_control/packaging/entitlements.plist --sign "$APPLE_DETECTED_SIGNING_IDENTITY" "${{ matrix.app_path }}"
+          codesign --verify --deep --strict --verbose=2 "${{ matrix.app_path }}"
+          ditto -c -k --sequesterRsrc --keepParent "${{ matrix.app_path }}" notary-submit.zip
+          xcrun notarytool submit notary-submit.zip --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait
+          xcrun stapler staple "${{ matrix.app_path }}"
+          xcrun stapler validate "${{ matrix.app_path }}"
+          # The signed app must still pass its self-test (hardened runtime + the ctypes pinch helper).
+          "${{ matrix.app_path }}/Contents/MacOS/ASCEND Flight Control" --self-test
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --sequesterRsrc --keepParent "${{ matrix.app_path }}" "${{ matrix.asset_name }}"
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "dist\ASCEND-Flight-Control.exe" -DestinationPath "${{ matrix.asset_name }}" -Force
+      - name: Package (Raspberry Pi)
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x "dist/ASCEND Flight Control"
+          cp ascend_flight_control/packaging/install.sh dist/
+          cp assets/app_icons/ascend_flight_control.png dist/ascend-flight-control.png
+          (cd dist && zip "../${{ matrix.asset_name }}" "ASCEND Flight Control" install.sh ascend-flight-control.png)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset_name }}
+          path: ${{ matrix.asset_name }}
+          if-no-files-found: error
+
   firmware:
     needs: validate
     name: Build RC firmware and package flight controller firmware
@@ -349,7 +499,7 @@ jobs:
 
   release:
     name: Publish GitHub release
-    needs: [build, board_test, firmware]
+    needs: [build, board_test, flight_control, firmware]
     runs-on: ubuntu-latest
     steps:
       - name: Check out release notes
@@ -382,12 +532,12 @@ jobs:
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Altitude Unknown RC Configurator ${RELEASE_TAG#transmitter-gui-v}" \
+              --title "Altitude Unknown RC Configurator, ASCEND Flight Control and Board Test ${RELEASE_TAG#transmitter-gui-v}" \
               --notes-file RELEASE_NOTES.md
           else
             gh release create "$RELEASE_TAG" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Altitude Unknown RC Configurator ${RELEASE_TAG#transmitter-gui-v}" \
+              --title "Altitude Unknown RC Configurator, ASCEND Flight Control and Board Test ${RELEASE_TAG#transmitter-gui-v}" \
               --notes-file RELEASE_NOTES.md
           fi
           gh release upload "$RELEASE_TAG" release-assets/* \
