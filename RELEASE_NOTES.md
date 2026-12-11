@@ -1,16 +1,14 @@
-Fixes setting a transmitter's role after a firmware update.
+Trainer model buttons set up for the ASCEND flight controller.
 
-- **Role after flashing, fixed.** Updating both transmitter processors now
-  flashes the ESP32 first and the M0 second, then sets the role. The restarted
-  M0 finds no role and starts in Config Mode, so the role is set straight
-  away. Before, reflashing a working transmitter left the M0 flying normally,
-  which locks the role, and the configurator asked you to switch the
-  transmitter off and on.
-- **Clearer role messages.** If the role still cannot be set, the message
-  says whether the transmitter is running normally or the ESP32 is not
-  hearing the M0, and what to do.
+- **CH5 and CH6 toggle by default.** The Trainer model added to a transmitter
+  with no models, and every model made with **New**, sets **D10** to
+  **Channel 5 — Toggle**, **D7** to **Channel 6 — Toggle**, and **FBWA at CH5
+  low — full surface rates**: the flight-tested ASCEND FC setup. Both buttons
+  start low (FBWA) at power-up. For buddy-box training, set the instructor's
+  D10 back to **Trainer**. A Student radio, or M0 firmware too old for button
+  channels, gets the model without these buttons.
 
-The firmware is unchanged from 2026.12.11.3.
+The firmware is unchanged from 2026.12.11.4.
 
 Recent changes, now in all three apps where they apply:
 
