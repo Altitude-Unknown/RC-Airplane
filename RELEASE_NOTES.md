@@ -1,26 +1,18 @@
-ASCEND Board Test fixes from a full bench run of a transmitter and a flight
-controller. The RC Configurator, transmitter and receiver firmware are
-unchanged from 2026.12.10.2.
+RC Configurator defaults that save setup time on new transmitters. The
+ASCEND Board Test and the transmitter, receiver and flight controller firmware
+are unchanged from 2026.12.11.1.
 
-**Transmitter test**
-- The radio check now runs before the Bluetooth check, because simulator
-  mode (needed for Bluetooth) switches the radio off.
-- With the ESP32 USB port (10) plugged in, the app reads the transmitter's
-  mode and waits for the right one: switched on normally for the radio check,
-  simulator mode for Bluetooth.
-- Switching the transmitter on in the wrong mode is no longer a failure: the
-  app shows which mode it is in and waits for Config Mode. A run stopped
-  before anything was tested is not saved.
-- The radio check is skipped on a Student transmitter, which never uses its
-  own radio.
-
-**Flight controller test**
-- The LED check is now two checks. A lamp test turns every health LED on to
-  prove the LEDs work, then a status check confirms each LED shows its
-  sensor's real state. The GPS LED being off indoors without a fix is now
-  correct, not a failure.
-- New factory test firmware with the lamp test. The app offers to replace an
-  older factory test firmware.
+- **Role after flashing.** Flashing a transmitter's ESP32 used to erase its
+  Instructor / Student role, leaving it stuck in Config Mode. The configurator
+  now reads the role first and sets it again afterward: a Student stays a
+  Student, and a new or unconfigured board becomes Instructor (Master).
+- **Trainer model.** Connecting to a transmitter with no models adds a
+  "Trainer" model and makes it active: random bind code, 40% expo on aileron,
+  elevator and rudder, and a 30% aileron rate. Existing models are untouched.
+- **No throttle rates or expo.** The channel table no longer offers rate or
+  expo for throttle, and every saved model uses full-range, linear throttle.
+  Loading and saving an older model that had throttle rate or expo resets
+  them.
 
 Includes macOS Apple Silicon ARM64, Windows x64 and Raspberry Pi ARM64 apps
 for both the RC Configurator and the ASCEND Board Test, plus firmware and the
