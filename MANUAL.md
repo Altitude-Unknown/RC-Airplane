@@ -624,14 +624,19 @@ the computer and included in JSON exports.
 
 | Field | Meaning |
 | --- | --- |
-| Rate | 0–100% control-axis response; applies unless High Rates Active is checked |
-| Expo | −100–100%; positive values soften response around center |
+| Rate | 0–100% control-axis response for rudder, aileron and elevator; applies unless High Rates Active is checked. Throttle has none: the GUI shows — and always saves 100% |
+| Expo | −100–100% for rudder, aileron and elevator; positive values soften response around center. Throttle always saves 0 |
 | Subtrim | −500–500 µs; mixed-axis behavior is described in the aircraft section |
 | Endpoints | Output minimum/maximum; use 1000–2000 µs with the production receiver and keep minimum below maximum |
 | Reverse | Reverses the output's control direction; for mixed surfaces it applies after mixing |
 | High Rates Active | Overrides all four rates to 100% |
 | DR Switch | Stored field; the production flight loop does not implement a physical dual-rate switch |
 | New Bind | Generates a new model bind code; save and rebind its receiver afterward |
+
+**Default Trainer model:** connecting to a transmitter whose model storage has
+no models adds a **Trainer** model in slot 0 and makes it active: random bind
+code (1–32767), expo 40% on rudder, aileron and elevator, aileron rate 30%,
+everything else at the defaults. Existing models are never changed.
 
 **Endpoint compatibility:** the GUI currently permits 800–2200 µs, but the
 production receiver accepts only 1000–2000 µs on every channel. If even one
@@ -865,6 +870,12 @@ controller firmware is unchanged from 2026.12.7.1.
 
 ### Assigning Instructor or Student Role
 
+Flashing the ESP32-C3 erases its stored role. The configurator reads the role
+before flashing and sets it again afterward: Student stays Student, anything
+else (including a new or unconfigured board) becomes Master. If the M0 is not
+in Config, Simulator or Setup mode the ESP32 refuses the change, and the
+configurator asks for the transmitter to be restarted before retrying.
+
 With current V3 firmware, only the ESP32-C3 USB cable is needed:
 
 1. Keep the aircraft powered off.
@@ -966,14 +977,13 @@ back `RC_OPTIONS=96` and armed with its button in MANUAL on 2026-11-04.
    transmitter model and FC parameters. Use the intended neutral baseline;
    zeroing an already-calibrated radio's subtrims alone changes its relationship
    to the FC's saved centers.
-2. Set aileron, elevator and rudder to 100% rates. In this transmitter,
-   **High Rates Active** overrides all four channel rates, including throttle;
-   check throttle configuration before and after changing it. Calibrate full
-   stick travel, then finish with surface sticks centered and throttle down.
+2. Set aileron, elevator and rudder to 100% rates, or check **High Rates
+   Active**, which overrides them (throttle is always at its full range).
+   Calibrate full stick travel, then finish with surface sticks centered and
+   throttle down.
 3. Save the full-range FC calibration. Lower surface rates, such as 50%, may
    then be used in MANUAL without recalibrating. Preserve the centers,
-   reversals and endpoint settings used for calibration; keep throttle's rate
-   at its intended full range.
+   reversals and endpoint settings used for calibration.
 4. Check direction, neutral, useful surface travel and mode changes with the
    propeller removed. Lower rates send smaller pilot commands within the saved
    range; reaching the full calibrated endpoints is not required for arming.

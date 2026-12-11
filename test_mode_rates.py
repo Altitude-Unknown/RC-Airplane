@@ -15,7 +15,7 @@ TX = ROOT / 'PCB/TxV3/TxV3_Full_M0'
 
 class ModeRateTests(unittest.TestCase):
     def model(self):
-        return dict(name='Mode rates', bind_code=7741, rates=[50, 30, 80, 60],
+        return dict(name='Mode rates', bind_code=7741, rates=[50, 30, 80, 100],
                     expo=[40, 40, 40, 0], subtrim=[-35, 70, -75, 0],
                     endpoints=[[1000, 2000] for _ in range(4)],
                     active_rates=False, dr_switch=0, d10_function=2,

@@ -43,6 +43,97 @@ BAUD = 115200
 # still matter because they determine which firmware array slot gets written.
 CHANNEL_DEFAULT_NAMES = ["Rudder", "Aileron", "Elevator", "Throttle"]
 
+# Throttle (firmware channel 3) never takes rates or expo: it always uses its
+# full range linearly. The editor hides both and every model write forces them.
+THROTTLE_CH = 3
+NOT_ADJUSTABLE = "\u2014"
+
+# The model added to a transmitter that has none (rudder, aileron, elevator,
+# throttle). Expo is positive: softer around center.
+TRAINER_MODEL_NAME = "Trainer"
+TRAINER_RATES = [100, 30, 100, 100]
+TRAINER_EXPO = [40, 40, 40, 0]
+
+
+def fix_throttle_shaping(model: dict) -> dict:
+    """Force full-rate, no-expo throttle (rates and expo are not offered for it)."""
+    model["rates"][THROTTLE_CH] = 100
+    model["expo"][THROTTLE_CH] = 0
+    return model
+
+
+def default_trainer_model() -> dict:
+    return dict(
+        name=TRAINER_MODEL_NAME,
+        bind_code=random.randint(1, 0x7FFF),  # the firmware uses the low 15 bits
+        rates=list(TRAINER_RATES),
+        expo=list(TRAINER_EXPO),
+        dr_switch=0,
+        active_rates=False,
+        subtrim=[0, 0, 0, 0],
+        endpoints=[[1000, 2000] for _ in range(4)],
+        reverse=[False, False, False, False],
+        ail_to_rud_mix_enabled=False,
+        ail_to_rud_mix_percent=30,
+    )
+
+
+def ensure_default_model(store):
+    """Add the Trainer model to slot 0 if the transmitter has no models.
+
+    Returns the new model, or None when a model already exists.
+    """
+    hdr = store.ensure_header()
+    if hdr["used_bitmap"] & ((1 << hdr["total_slots"]) - 1):
+        return None
+    model = default_trainer_model()
+    store.write_model(0, model)
+    hdr["used_bitmap"] |= 1
+    hdr["active_slot"] = 0
+    store.write_header(hdr)
+    return model
+
+
+def read_esp_role(port, worker_factory=None):
+    """The ESP32's stored role before flashing, or None if it cannot be read."""
+    worker = (worker_factory or EspRoleWorker)()
+    try:
+        return worker.open(port).get("role")
+    except Exception:
+        return None
+    finally:
+        worker.close()
+
+
+def assign_esp_role(port, role, timeout=20.0, worker_factory=None, sleep=time.sleep):
+    """Give a freshly flashed ESP32 its role, retrying while it restarts.
+
+    A role that survived the flash is kept. Returns the verified status.
+    Raises RuntimeError with the last error when it cannot be set in time
+    (for example the M0 is running normally, which locks role changes).
+    """
+    deadline = time.monotonic() + timeout
+    last = "the ESP32 did not answer after flashing"
+    while True:
+        worker = (worker_factory or EspRoleWorker)()
+        try:
+            status = worker.open(port)
+            if status.get("role") in ("MASTER", "STUDENT"):
+                return status
+            return worker.set_role(role)
+        except Exception as exc:
+            last = str(exc)
+        finally:
+            worker.close()
+        if time.monotonic() >= deadline:
+            raise RuntimeError(last)
+        sleep(1.0)
+
+
+def esp_role_after_flash(previous_role):
+    """The role to give an ESP32 after flashing: Student stays Student, anything else is Master."""
+    return "STUDENT" if previous_role == "STUDENT" else "MASTER"
+
 # Many RC receivers are labeled TAER. This only changes the order shown in the
 # table. The row IDs still stay attached to the original firmware channels.
 CHANNEL_DISPLAY_ORDER = [3, 1, 2, 0]  # Show receiver-style TAER order while keeping firmware channel IDs.
@@ -126,6 +217,7 @@ def validate_model_controls(model: dict) -> dict:
     if model.get("aircraft_type", 0) not in range(len(AIRCRAFT_TYPES)):
         raise ValueError("Unsupported aircraft type")
     button_config(model)
+    fix_throttle_shaping(model)
     for i in range(4):
         model["rates"][i] = max(0, min(100, model["rates"][i]))
         model["expo"][i] = max(-100, min(100, model["expo"][i]))
@@ -485,6 +577,8 @@ class ModelsStore:
         # This prevents a bad GUI value or imported JSON file from writing
         # nonsense into FRAM.
         bind_code = int(model["bind_code"]) & 0x7FFF
+        model = dict(model, rates=list(model["rates"]), expo=list(model["expo"]))
+        fix_throttle_shaping(model)
         rates = [int(max(0, min(100, r))) for r in model["rates"]]
         expo  = [int(max(-100, min(100, e))) for e in model["expo"]]
         dr_switch = int(model["dr_switch"]) & 0xFF
@@ -1399,6 +1493,8 @@ class ConfiguratorFrame(ttk.Frame):
             self.after(0, lambda label=label: self.firmware_progress_var.set(f"Downloading {label} firmware…"))
             return firmware_updater.download_firmware(self.firmware_release, current), True
 
+        role_result = {}
+
         def work():
             for current in targets:
                 label = {"samd21": "Transmitter M0", "esp32c3": "Transmitter ESP32-C3",
@@ -1462,8 +1558,33 @@ class ConfiguratorFrame(ttk.Frame):
                         firmware_updater.flash_samd_uf2(image, mount, "ALTITUDE_TX.UF2")
                         time.sleep(2)
                     else:
+                        previous_role = read_esp_role(esp_port)
                         self.after(0, lambda: self.firmware_progress_var.set("Flashing ESP32-C3…"))
                         firmware_updater.flash_esp32(image, esp_port)
+                        role = esp_role_after_flash(previous_role)
+                        friendly = "Master" if role == "MASTER" else "Student"
+                        self.after(0, lambda f=friendly: self.firmware_progress_var.set(
+                            f"Setting the ESP32 role to {f}…"))
+                        while True:
+                            try:
+                                status = assign_esp_role(esp_port, role)
+                                role_result["role"] = status.get("role", role)
+                                break
+                            except RuntimeError as role_error:
+                                proceed = threading.Event()
+                                answer = {"retry": False}
+                                def prompt_role(err=role_error, f=friendly):
+                                    answer["retry"] = messagebox.askretrycancel(
+                                        "Set the transmitter role",
+                                        f"The ESP32 was flashed, but its role ({f}) could not be set yet: "
+                                        f"{err}\n\nSwitch the transmitter off and on again (it starts in "
+                                        "Config Mode until it has a role), then press Retry.")
+                                    proceed.set()
+                                self.after(0, prompt_role)
+                                proceed.wait()
+                                if not answer["retry"]:
+                                    role_result["role"] = None
+                                    break
                 finally:
                     if temporary:
                         try:
@@ -1486,6 +1607,11 @@ class ConfiguratorFrame(ttk.Frame):
             followup = (" Rebind the receiver, then verify every control and failsafe before flight."
                         if "receiver_samd21" in result else
                         " Power-cycle the transmitter, reconnect, and verify its models and controls before flight.")
+            if "esp32c3" in result:
+                role = role_result.get("role")
+                followup += (f" The transmitter role is {'Master' if role == 'MASTER' else 'Student'}."
+                             if role else " The transmitter has no role yet: set it on the Instructor / "
+                                          "Student tab, or it stays in Config Mode.")
             messagebox.showinfo(
                 "Firmware update complete",
                 f"Updated {names}." + followup)
@@ -1581,6 +1707,9 @@ class ConfiguratorFrame(ttk.Frame):
 
             # Ignore clicks outside editable cells.
             if not rowid or colid not in editable_cols:
+                return
+            # Throttle has no rates or expo.
+            if rowid == f"ch{THROTTLE_CH}" and editable_cols[colid] in ("Rate%", "Expo%"):
                 return
 
             # bbox gives the pixel rectangle of the clicked cell. We place a
@@ -1890,7 +2019,14 @@ class ConfiguratorFrame(ttk.Frame):
             backend = self.w.device_info.get("storage", "transmitter memory").replace("_", " ")
             self.status_lbl.config(text=f"Connected • {backend}")
             self._update_button_role()
+            added = ensure_default_model(self.store)
             self.refresh_model_list()
+            if added:
+                messagebox.showinfo(
+                    "Trainer model added",
+                    f"This transmitter had no models, so a \"{TRAINER_MODEL_NAME}\" model was added and "
+                    f"selected (bind code {added['bind_code'] & 0x7FFF}): expo 40% on aileron, elevator "
+                    "and rudder, aileron rate 30%. Bind the receiver to it before flight.")
         except Exception as e:
             messagebox.showerror("Connect failed", str(e))
 
@@ -2032,8 +2168,8 @@ class ConfiguratorFrame(ttk.Frame):
         # Tree rows are keyed by firmware channel ID: ch0, ch1, ch2, ch3. That
         # remains true even though the display order is TAER.
         for ch in range(4):
-            rate = m["rates"][ch]
-            expo = m["expo"][ch]
+            rate = m["rates"][ch] if ch != THROTTLE_CH else NOT_ADJUSTABLE
+            expo = m["expo"][ch] if ch != THROTTLE_CH else NOT_ADJUSTABLE
             sub  = m["subtrim"][ch]
             mn, mx = m["endpoints"][ch]
             rev = "Yes" if ("reverse" in m and m["reverse"][ch]) else "No"
@@ -2064,8 +2200,11 @@ class ConfiguratorFrame(ttk.Frame):
         for ch in range(4):
             v = self.tree.item(f"ch{ch}", "values")
             model["channel_names"][ch] = str(v[0]).strip() or CHANNEL_DEFAULT_NAMES[ch]
-            model["rates"][ch]   = int(v[1])
-            model["expo"][ch]    = int(v[2])
+            if ch == THROTTLE_CH:
+                model["rates"][ch], model["expo"][ch] = 100, 0
+            else:
+                model["rates"][ch] = int(v[1])
+                model["expo"][ch] = int(v[2])
             model["subtrim"][ch] = int(v[3])
             model["endpoints"][ch]= [int(v[4]), int(v[5])]
 
