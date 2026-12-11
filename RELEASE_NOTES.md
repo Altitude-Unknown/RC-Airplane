@@ -1,9 +1,16 @@
-One release for every ASCEND app. From this version on, the RC Configurator,
-ASCEND Flight Control and the ASCEND Board Test are built and published
-together, with the same version number, alongside the transmitter, receiver
-and flight controller firmware. The apps and firmware themselves are
-unchanged from RC Configurator 2026.12.11.2, Flight Control 2026.12.11.1 and
-Board Test 2026.12.11.1.
+Fixes setting a transmitter's role after a firmware update.
+
+- **Role after flashing, fixed.** Updating both transmitter processors now
+  flashes the ESP32 first and the M0 second, then sets the role. The restarted
+  M0 finds no role and starts in Config Mode, so the role is set straight
+  away. Before, reflashing a working transmitter left the M0 flying normally,
+  which locks the role, and the configurator asked you to switch the
+  transmitter off and on.
+- **Clearer role messages.** If the role still cannot be set, the message
+  says whether the transmitter is running normally or the ESP32 is not
+  hearing the M0, and what to do.
+
+The firmware is unchanged from 2026.12.11.3.
 
 Recent changes, now in all three apps where they apply:
 

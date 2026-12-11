@@ -130,6 +130,16 @@ def assign_esp_role(port, role, timeout=20.0, worker_factory=None, sleep=time.sl
         sleep(1.0)
 
 
+def role_error_advice(error):
+    """What to do when a freshly flashed ESP32 refuses or cannot take its role."""
+    if "mode=UNKNOWN" in error:
+        return ("The ESP32 is not hearing the transmitter's M0. Switch the transmitter off and on "
+                "again, then press Retry. If this keeps happening, check the connection from the "
+                "M0's PB22 to the ESP32-C3's GPIO20.")
+    return ("The transmitter is running normally, which locks its role. Switch it off and on "
+            "again (with no role it starts in Config Mode), then press Retry.")
+
+
 def esp_role_after_flash(previous_role):
     """The role to give an ESP32 after flashing: Student stays Student, anything else is Master."""
     return "STUDENT" if previous_role == "STUDENT" else "MASTER"
@@ -1443,7 +1453,10 @@ class ConfiguratorFrame(ttk.Frame):
             self.on_flash_flight_controller()
             return
         targets = {
-            "tx_both": ["samd21", "esp32c3"],
+            # The ESP32 goes first: flashing it erases its role, and the M0
+            # restarting afterward then sees no role and starts in Config Mode,
+            # the only mode in which the ESP32 accepts a new role.
+            "tx_both": ["esp32c3", "samd21"],
             "tx_samd21": ["samd21"],
             "tx_esp32c3": ["esp32c3"],
             "receiver_samd21": ["receiver_samd21"],
@@ -1561,36 +1574,39 @@ class ConfiguratorFrame(ttk.Frame):
                         previous_role = read_esp_role(esp_port)
                         self.after(0, lambda: self.firmware_progress_var.set("Flashing ESP32-C3…"))
                         firmware_updater.flash_esp32(image, esp_port)
-                        role = esp_role_after_flash(previous_role)
-                        friendly = "Master" if role == "MASTER" else "Student"
-                        self.after(0, lambda f=friendly: self.firmware_progress_var.set(
-                            f"Setting the ESP32 role to {f}…"))
-                        while True:
-                            try:
-                                status = assign_esp_role(esp_port, role)
-                                role_result["role"] = status.get("role", role)
-                                break
-                            except RuntimeError as role_error:
-                                proceed = threading.Event()
-                                answer = {"retry": False}
-                                def prompt_role(err=role_error, f=friendly):
-                                    answer["retry"] = messagebox.askretrycancel(
-                                        "Set the transmitter role",
-                                        f"The ESP32 was flashed, but its role ({f}) could not be set yet: "
-                                        f"{err}\n\nSwitch the transmitter off and on again (it starts in "
-                                        "Config Mode until it has a role), then press Retry.")
-                                    proceed.set()
-                                self.after(0, prompt_role)
-                                proceed.wait()
-                                if not answer["retry"]:
-                                    role_result["role"] = None
-                                    break
+                        role_result["pending"] = esp_role_after_flash(previous_role)
                 finally:
                     if temporary:
                         try:
                             os.unlink(image)
                         except OSError:
                             pass
+            # Set the role only after every processor is written, so a
+            # restarted M0 has had the chance to report Config Mode.
+            role = role_result.pop("pending", None)
+            if role:
+                friendly = "Master" if role == "MASTER" else "Student"
+                self.after(0, lambda f=friendly: self.firmware_progress_var.set(
+                    f"Setting the ESP32 role to {f}…"))
+                while True:
+                    try:
+                        status = assign_esp_role(esp_port, role)
+                        role_result["role"] = status.get("role", role)
+                        break
+                    except RuntimeError as role_error:
+                        proceed = threading.Event()
+                        answer = {"retry": False}
+                        def prompt_role(err=role_error, f=friendly):
+                            answer["retry"] = messagebox.askretrycancel(
+                                "Set the transmitter role",
+                                f"The ESP32 was flashed, but its role ({f}) could not be set yet.\n\n"
+                                f"{role_error_advice(str(err))}\n\n({err})")
+                            proceed.set()
+                        self.after(0, prompt_role)
+                        proceed.wait()
+                        if not answer["retry"]:
+                            role_result["role"] = None
+                            break
             return targets
 
         def completed(result, error):

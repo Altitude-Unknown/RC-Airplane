@@ -126,6 +126,17 @@ class EspRoleTests(unittest.TestCase):
         self.assertEqual(read_esp_role("/dev/x", FakeEsp(role="STUDENT").factory()), "STUDENT")
         self.assertIsNone(read_esp_role("/dev/x", FakeEsp(fail_opens=1).factory()))
 
+    def test_role_error_advice_names_the_cause(self):
+        from fram_gui_models import role_error_advice
+        self.assertIn("not hearing", role_error_advice("ERR role_locked mode=UNKNOWN"))
+        self.assertIn("PB22", role_error_advice("ERR role_locked mode=UNKNOWN"))
+        self.assertIn("running normally", role_error_advice("ERR role_locked mode=FLIGHT"))
+
+    def test_both_processors_flash_the_esp32_first(self):
+        import inspect, fram_gui_models
+        source = inspect.getsource(fram_gui_models)
+        self.assertIn('"tx_both": ["esp32c3", "samd21"]', source)
+
 
 if __name__ == "__main__":
     unittest.main()
