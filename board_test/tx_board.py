@@ -3,9 +3,11 @@
 Automatic, in Config Mode over the M0's USB port: the M0 answers, firmware,
 ESP32 link (the M0 waits for the ESP32's role at power-up), FRAM, LoRa radio
 chip and display. Then the person confirms the display and speaker, moves
-both sticks, presses every button, restarts in simulator mode for the
-Bluetooth check and, optionally, switches on normally next to a receiver on
-USB to prove the radio transmits.
+both sticks and presses every button. Then, optionally, switches on normally
+next to a receiver on USB to prove the radio transmits, and last restarts in
+simulator mode for the Bluetooth check (simulator mode turns the radio off).
+When the ESP32's USB port is plugged in, the app reads the transmitter's mode
+from it and waits for the right one before each of those two checks.
 """
 from __future__ import annotations
 
@@ -57,8 +59,8 @@ def make_checks() -> list[Check]:
     checks += [Check(f"stick_{k}", f"{name} stick") for k, name, _, _ in STICKS]
     checks += [Check(f"button_{bit}", f"Button {num}: {name}") for bit, num, name, _ in BUTTONS]
     checks += [
-        Check("bluetooth", "Bluetooth (ESP32)"),
         Check("radio_tx", "Radio transmits (needs a receiver on USB)"),
+        Check("bluetooth", "Bluetooth (ESP32)"),
     ]
     return checks
 
@@ -217,10 +219,10 @@ def wait_for_port(ui: Ui, finder, title: str, text: str, buttons=("Skip",), time
         ui.sleep(0.5)
 
 
-def open_config(ui: Ui, port):
+def open_config(ui: Ui, port, timeout: float = 6):
     """Open the M0 and wait for PONG. Returns a LineDevice or None."""
     dev = None
-    end = time.monotonic() + 6
+    end = time.monotonic() + timeout
     while time.monotonic() < end:
         try:
             if dev is None:
@@ -244,38 +246,102 @@ def run(ui: Ui):
 
     ui.running("usb", port.device)
     dev = open_config(ui, port)
-    while dev is None:
-        if devices.samba_version(port.device):
-            ui.set("usb", FAIL, "the M0 is in its bootloader, not running the transmitter firmware",
-                   BOOTLOADER_FIXES)
-            prompt = ("The transmitter is in its bootloader (the RCTXBOOT drive), so the firmware is not "
-                      "running.\n\nIf it only ever shows up after a double-tap of reset, the firmware never starts: "
-                      "reflow the 32.768 kHz crystal (PA00/PA01) and its two load capacitors. Otherwise flash it "
-                      "with the RC Configurator.\n\nThen: " + CONFIG_HOW)
-        else:
-            ui.set("usb", FAIL, "the M0 is on USB but does not answer", SILENT_FIXES)
-            prompt = ("The transmitter is on USB but not answering in Config Mode.\n\n" + CONFIG_HOW +
-                      "\n\nIf it still does not answer, the M0 is waiting for the ESP32 (see the fixes).")
-        choice = ui.ask("The M0 does not answer", prompt + "\n\nThen press Try again.", ("Try again", "Stop test"))
-        if choice != "Try again":
-            ui.skip_pending("M0 did not answer")
+    if dev is None:
+        dev, port = wait_for_config_mode(ui, port)
+        if dev is None:
             return
-        ui.running("usb", "waiting for the M0")
-        port = wait_for_port(ui, devices.tx_ports, "Connect the transmitter", CONFIG_HOW, buttons=())
-        dev = open_config(ui, port)
     ui.set("usb", PASS, f"answered on {port.device}")
 
     try:
-        run_config_checks(ui, dev)
+        role = run_config_checks(ui, dev)
         run_sticks(ui, dev)
         run_buttons(ui, dev)
     finally:
         dev.close()
+    # Radio first: simulator mode (for Bluetooth) switches the radio off.
+    run_radio_tx(ui, role)
     run_bluetooth(ui)
-    run_radio_tx(ui)
 
 
-def run_config_checks(ui: Ui, dev):
+NOT_CONFIG_TEXT = {
+    "CONFIG": "The transmitter reports Config Mode, but its M0 USB port (9) does not answer. Check the cable "
+              "is in port 9 (not only port 10).",
+    "OFF": "The transmitter is off.",
+}
+
+
+def wait_for_config_mode(ui: Ui, port):
+    """The M0 is on USB but silent: usually the transmitter was switched on in another mode.
+
+    Waits, without failing anything, until the M0 answers in Config Mode. The
+    ESP32's USB port, if plugged in, says which mode it is in. Fails only for
+    the bootloader, or when the person says it is in Config Mode and still
+    silent. Returns (LineDevice, port), or (None, None) when stopped.
+    """
+    reader = EspModeReader()
+    probed = None        # the port already checked for the bootloader
+    shown = None
+    try:
+        while True:
+            found = devices.tx_ports()
+            port = found[0] if found else None
+            if port is None:
+                probed = None
+            elif probed != port.device:
+                probed = port.device
+                if devices.samba_version(port.device):
+                    ui.set("usb", FAIL, "the M0 is in its bootloader, not running the transmitter firmware",
+                           BOOTLOADER_FIXES)
+                    choice = ui.ask("The M0 does not answer",
+                                    "The transmitter is in its bootloader (the RCTXBOOT drive), so the firmware "
+                                    "is not running.\n\nIf it only ever shows up after a double-tap of reset, the "
+                                    "firmware never starts: reflow the 32.768 kHz crystal (PA00/PA01) and its two "
+                                    "load capacitors. Otherwise flash it with the RC Configurator.\n\nThen: " +
+                                    CONFIG_HOW + "\n\nThen press Try again.", ("Try again", "Stop test"))
+                    if choice != "Try again":
+                        ui.skip_pending("M0 did not answer")
+                        return None, None
+                    ui.running("usb", "waiting for Config Mode")
+                    probed, shown = None, None
+                    continue
+            mode = reader.read()
+            if mode in (None, "CONFIG", "OFF"):
+                where = NOT_CONFIG_TEXT.get(mode, "The transmitter is not answering, so it is probably not in "
+                                                  "Config Mode.")
+            else:
+                where = f"The transmitter is {MODE_WORDS.get(mode, mode)}, not in Config Mode."
+            text = where + "\n\n" + CONFIG_HOW + "\n\nThe test goes on by itself when it answers."
+            if (text, mode) != shown:
+                ui.show("Waiting for Config Mode", text, ("It is in Config Mode", "Stop test"))
+                shown = (text, mode)
+            choice = ui.poll()
+            if choice == "Stop test":
+                ui.set("usb", SKIP, "the transmitter was not started in Config Mode")
+                ui.skip_pending("not started in Config Mode")
+                return None, None
+            if choice == "It is in Config Mode":
+                ui.set("usb", FAIL, "the M0 is on USB but does not answer in Config Mode", SILENT_FIXES)
+                choice = ui.ask("The M0 does not answer",
+                                "The transmitter is in Config Mode but its M0 does not answer. See What to fix: "
+                                "the M0 waits for the ESP32 first.\n\nPress Try again after a fix.",
+                                ("Try again", "Stop test"))
+                if choice != "Try again":
+                    ui.skip_pending("M0 did not answer")
+                    return None, None
+                ui.running("usb", "waiting for Config Mode")
+                shown = None
+                continue
+            if port is not None:
+                dev = open_config(ui, port, timeout=1.5)
+                if dev:
+                    return dev, port
+            ui.sleep(0.5)
+    finally:
+        reader.close()
+
+
+def run_config_checks(ui: Ui, dev) -> str:
+    """The automatic Config Mode checks. Returns the ESP32's role."""
     ui.running("firmware")
     info_line = dev.command("INFO", "{", timeout=2)
     try:
@@ -331,10 +397,12 @@ def run_config_checks(ui: Ui, dev):
         else:
             ui.set("storage", FAIL, f"FRAM not found (using {storage})", [
                 "Check the FRAM chip's joints and its SDA/SCL, 3.3 V and GND."])
-        set_esp_link(ui, st.get("esp_role", role))
+        role = st.get("esp_role", role)
+        set_esp_link(ui, role)
 
     run_display(ui, st)
     run_speaker(ui, dev)
+    return role
 
 
 class _OldFirmware(Exception):
@@ -453,6 +521,99 @@ def run_buttons(ui: Ui, dev):
         ui.set(f"button_{bit}", status, detail, fixes)
 
 
+# ---------------------------------------------------------------------------
+# Transmitter mode, read from the ESP32
+# ---------------------------------------------------------------------------
+# The M0 tells the ESP32 its mode every 500 ms (MODE FLIGHT/CONFIG/SIMULATOR/
+# SETUP/BIND); the ESP32's STATUS reports it with its age. An older report
+# means the M0 is off or has stopped talking to the ESP32.
+
+MODE_FRESH_MS = 1500
+MODE_WORDS = {
+    "FLIGHT": "switched on normally",
+    "SIMULATOR": "in simulator mode",
+    "CONFIG": "in Config Mode",
+    "BIND": "in bind mode",
+    "SETUP": "in display setup",
+    "OFF": "off (the ESP32 hears nothing from the M0)",
+}
+
+
+def mode_from_status(st: dict) -> str | None:
+    """The M0's mode from an ESP32 STATUS, 'OFF' if the report is stale, or None."""
+    if not st or "mode" not in st:
+        return None
+    try:
+        age = int(st.get("mode_age_ms", "0"))
+    except ValueError:
+        return None
+    if age > MODE_FRESH_MS or st["mode"] == "UNKNOWN":
+        return "OFF"
+    return st["mode"]
+
+
+class EspModeReader:
+    """Reads the transmitter's mode from the ESP32 USB port (10), if it is plugged in."""
+
+    def __init__(self):
+        self.dev = None
+
+    def read(self) -> str | None:
+        if self.dev is None:
+            found = devices.esp_ports()
+            if not found:
+                return None
+            try:
+                self.dev = devices.LineDevice(found[0].device)
+            except Exception:
+                return None
+        try:
+            return mode_from_status(devices.fields(self.dev.command("STATUS", "STATUS", timeout=1)))
+        except Exception:
+            # The port goes away if the ESP32 is powered only by the transmitter.
+            self.close()
+            return None
+
+    def close(self):
+        if self.dev:
+            self.dev.close()
+        self.dev = None
+
+
+def wait_for_mode(ui: Ui, wanted: str, title: str, how: str) -> str:
+    """Ask for a power-up mode and wait for it.
+
+    Returns "ok" when the ESP32 confirms the mode, "unverified" when the person
+    pressed Continue with no ESP32 port to check, or "Skip".
+    """
+    reader = EspModeReader()
+    shown = object()
+    try:
+        while True:
+            mode = reader.read()
+            if mode == wanted:
+                return "ok"
+            if mode is None:
+                text = (how + "\n\nTip: plug in the ESP32 USB port (10) too, and the app checks the mode "
+                        "for you. Otherwise press Continue once it is.")
+                buttons = ("Continue", "Skip")
+            else:
+                text = (how + f"\n\nThe transmitter is {MODE_WORDS.get(mode, mode)} now. "
+                        "The test goes on by itself when it is in the right mode.")
+                buttons = ("Skip",)
+            if (text, buttons) != shown:
+                ui.show(title, text, buttons)
+                shown = (text, buttons)
+            choice = ui.poll()
+            if choice == "Skip":
+                return "Skip"
+            if choice == "Continue":
+                return "unverified"
+            ui.sleep(0.5)
+    finally:
+        reader.close()
+
+
 def bluetooth_fixes() -> list[str]:
     fixes = []
     if devices.mac_bluetooth_paired(devices.TX_BLE_NAME):
@@ -473,13 +634,13 @@ def run_bluetooth(ui: Ui):
         ui.set("bluetooth", SKIP, "Bluetooth scanning is not available on this computer")
         return
     ui.running("bluetooth")
+    mode = wait_for_mode(ui, "SIMULATOR", "Bluetooth",
+                         "Switch the transmitter off. Then hold Ch5 (8) by itself and switch it on "
+                         "(simulator mode, solid LED). Keep any other transmitter switched off.")
+    if mode == "Skip":
+        ui.set("bluetooth", SKIP, "skipped")
+        return
     while True:
-        answer = ui.ask("Bluetooth", "Switch the transmitter off. Then hold Ch5 (8) by itself and switch it on "
-                                     "(simulator mode, solid LED). Keep any other transmitter switched off.\n\n"
-                                     "Press Scan when it is on.", ("Scan", "Skip"))
-        if answer != "Scan":
-            ui.set("bluetooth", SKIP, "skipped")
-            return
         ui.show("Bluetooth", f"Looking for “{devices.TX_BLE_NAME}” ...", ())
         try:
             rssi = devices.ble_scan_for(devices.TX_BLE_NAME, 20)
@@ -499,12 +660,21 @@ def run_bluetooth(ui: Ui):
             return
 
 
-def run_radio_tx(ui: Ui):
+def run_radio_tx(ui: Ui, role: str = "?"):
+    if role == "STUDENT":
+        ui.set("radio_tx", SKIP, "a student transmitter never uses its own radio", [
+            "To test the radio, set the transmitter to Master in the RC Configurator and test again."])
+        return
     ui.running("radio_tx")
+    mode = wait_for_mode(ui, "FLIGHT", "Radio transmit",
+                         "Optional. Switch the transmitter off, then switch it on normally: nothing held, "
+                         "throttle stick all the way down (solid LED).")
+    if mode == "Skip":
+        ui.set("radio_tx", SKIP, "skipped")
+        return
     port = wait_for_port(ui, devices.rx_ports, "Radio transmit",
-                         "Optional: plug any receiver into this computer by USB, then switch the transmitter on "
-                         "normally (nothing held, throttle low).\n\nThe receiver counts the transmitter's packets, "
-                         "even if they are not bound.", buttons=("Skip",))
+                         "Plug any receiver into this computer by USB.\n\nThe receiver counts the "
+                         "transmitter's packets, even if they are not bound.", buttons=("Skip",))
     if isinstance(port, str) or port is None:
         ui.set("radio_tx", SKIP, "no receiver connected")
         return
@@ -536,7 +706,8 @@ def run_radio_tx(ui: Ui):
                 ui.set("radio_tx", PASS, f"receiver heard {got} packets, signal {last.get('rssi', '?')} dBm")
                 return
         ui.set("radio_tx", FAIL, "the receiver heard nothing", [
-            "Is the transmitter switched on normally (solid LED, not fast blink)?",
+            "Is the transmitter switched on normally (solid LED)? A fast blink is the throttle safety lock "
+            "and sends nothing: lower the throttle and switch it on again.",
             "Check the RFM95 antenna and its joints; the chip itself answered earlier."])
     finally:
         rx.close()
