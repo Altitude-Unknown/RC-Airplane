@@ -8,11 +8,14 @@ Backup…**) before changing anything, and tell us what goes wrong.
 
 ## New in this version
 
-- **New app icon.** ASCEND Flight Control now has its own green **FC** icon
-  in the Dock, taskbar and window title, so it is easy to tell apart from the
-  other Altitude Unknown apps. Nothing else changed.
+- **RC Configurator 2026.12.11.2 inside.** The RC Configurator tab now sets
+  a transmitter's Instructor (Master) or Student role again after flashing
+  its ESP32 (a Student stays a Student; any other board becomes Master), adds
+  a **Trainer** model to a transmitter with no models (40% expo on aileron,
+  elevator and rudder, 30% aileron rate), and no longer offers rate or expo
+  for throttle.
 
-Earlier in this beta: flashing a blank flight controller from the RC Configurator tab, a scrolling Waypoint Editor, a satellite imagery base map (US only), transmitter and
+Earlier in this beta: its own green **FC** app icon, flashing a blank flight controller from the RC Configurator tab, a scrolling Waypoint Editor, a satellite imagery base map (US only), transmitter and
 receiver USB IDs from pid.codes in the RC Configurator, dragging waypoints on
 the map, survey grids that take photos by distance (with Camera settings), FAA
 map layers (VFR sectional chart, TFRs, UAS Facility Map, airspace), and the map
