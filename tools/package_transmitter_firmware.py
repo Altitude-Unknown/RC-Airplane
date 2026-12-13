@@ -13,6 +13,7 @@ UF2_MAGIC_START1 = 0x9E5D5157
 UF2_MAGIC_END = 0x0AB16F30
 UF2_FLAG_FAMILY_ID = 0x00002000
 SAMD21_FAMILY_ID = 0x68ED2B88
+VEHICLE_FILES = {"arduplane": "ArduPlane", "arducopter": "ArduCopter"}
 
 
 def bin_to_uf2(data, base_address=0x2000, payload_size=256):
@@ -44,7 +45,7 @@ def main():
     parser.add_argument("--esp-merged-bin", required=True, type=Path)
     parser.add_argument("--receiver-bin", type=Path)
     parser.add_argument("--flight-controller-apj", type=Path, action="append", default=[],
-                        help="ArduPilot .apj to publish; repeat for each flight controller board")
+                        help="<board>/arduplane.apj or <board>/arducopter.apj to publish; repeat for each image")
     parser.add_argument("--version", required=True)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
@@ -75,27 +76,36 @@ def main():
             "serial_format": "sam-ba-bin",
             "serial_sha256": sha256(receiver_binary_asset),
         }
-    flight_controllers = []
+    # Each board can have one airplane and one quad image; the vehicle comes
+    # from the file name (<board>/arduplane.apj, <board>/arducopter.apj).
+    # "flight_controllers" keeps listing ArduPlane only, because configurators
+    # up to 2026.12.12.1 flash every entry there by board ID and would put quad
+    # firmware on an airplane. Newer ones read "flight_controller_images".
+    images = []
     for apj in args.flight_controller_apj:
+        vehicle = VEHICLE_FILES.get(apj.stem.lower())
+        if vehicle is None:
+            raise SystemExit(f"{apj}: name it arduplane.apj or arducopter.apj")
         metadata = json.loads(apj.read_text(encoding="utf-8"))
         board, board_id = metadata.get("summary"), metadata.get("board_id")
         if metadata.get("magic") != "APJFWv1" or not board or not isinstance(board_id, int):
             raise SystemExit(f"{apj} is not an ArduPilot firmware file with a board name and ID")
-        if any(entry["board_id"] == board_id for entry in flight_controllers):
-            raise SystemExit(f"More than one flight controller image for board ID {board_id}")
-        asset = args.output / f"altitude-unknown-fc-{board.lower()}-arduplane.apj"
+        if any(entry["board_id"] == board_id and entry["vehicle"] == vehicle for entry in images):
+            raise SystemExit(f"More than one {vehicle} image for board ID {board_id}")
+        asset = args.output / f"altitude-unknown-fc-{board.lower()}-{vehicle.lower()}.apj"
         asset.write_bytes(apj.read_bytes())
-        flight_controllers.append({
+        images.append({
             "board": board,
             "board_id": board_id,
-            "vehicle": "ArduPlane",
+            "vehicle": vehicle,
             "asset": asset.name,
             "format": "apj",
             "git_identity": metadata.get("git_identity", ""),
             "sha256": sha256(asset),
         })
-    if flight_controllers:
-        manifest["flight_controllers"] = flight_controllers
+    if images:
+        manifest["flight_controllers"] = [entry for entry in images if entry["vehicle"] == "ArduPlane"]
+        manifest["flight_controller_images"] = images
     (args.output / "transmitter-firmware-manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 

@@ -93,18 +93,22 @@ def fetch_latest_firmware(timeout=20):
                 raise FirmwareUpdateError("The receiver serial firmware entry is incomplete or invalid.")
             board["serial_download_url"] = assets[serial_name]
     # Flight controller firmware is optional so older releases still validate.
-    flight_controllers = manifest.get("flight_controllers", [])
-    if not isinstance(flight_controllers, list):
-        raise FirmwareUpdateError("The flight controller firmware list is invalid.")
-    for entry in flight_controllers:
-        name = entry.get("asset") if isinstance(entry, dict) else None
-        checksum = str(entry.get("sha256", "")).lower() if isinstance(entry, dict) else ""
-        if not name or name not in assets or not isinstance(entry.get("board_id"), int) or \
-                not entry.get("board") or len(checksum) != 64 or \
-                any(c not in string.hexdigits for c in checksum):
-            raise FirmwareUpdateError("A flight controller firmware entry is incomplete or invalid.")
-        entry["download_url"] = assets[name]
-    manifest["flight_controllers"] = flight_controllers
+    # "flight_controller_images" (2026.12.13 on) lists airplane and quad images;
+    # older releases only have "flight_controllers", all ArduPlane.
+    for key in ("flight_controllers", "flight_controller_images"):
+        entries = manifest.get(key, [])
+        if not isinstance(entries, list):
+            raise FirmwareUpdateError("The flight controller firmware list is invalid.")
+        for entry in entries:
+            name = entry.get("asset") if isinstance(entry, dict) else None
+            checksum = str(entry.get("sha256", "")).lower() if isinstance(entry, dict) else ""
+            if not name or name not in assets or not isinstance(entry.get("board_id"), int) or \
+                    not entry.get("board") or len(checksum) != 64 or \
+                    any(c not in string.hexdigits for c in checksum) or \
+                    entry.get("vehicle", "ArduPlane") not in FC_VEHICLES:
+                raise FirmwareUpdateError("A flight controller firmware entry is incomplete or invalid.")
+            entry["download_url"] = assets[name]
+        manifest[key] = entries
     return {
         "tag": release.get("tag_name", "unknown"),
         "name": release.get("name") or release.get("tag_name", "Latest release"),
@@ -128,11 +132,23 @@ def download_firmware(release_info, target, destination=None, timeout=60, serial
                               Path(board[asset_key]).suffix, destination, timeout)
 
 
-def download_flight_controller_firmware(release_info, timeout=60):
-    """Download every released flight controller image; return {board_id: path}."""
-    entries = release_info["manifest"].get("flight_controllers", [])
+FC_VEHICLES = {"ArduPlane": "airplane", "ArduCopter": "quad"}
+
+
+def flight_controller_images(release_info, vehicle="ArduPlane"):
+    """The release's flight controller images for one vehicle (ArduPlane or ArduCopter)."""
+    manifest = release_info["manifest"]
+    entries = manifest.get("flight_controller_images") or [
+        dict(entry, vehicle="ArduPlane") for entry in manifest.get("flight_controllers", [])]
+    return [entry for entry in entries if entry.get("vehicle", "ArduPlane") == vehicle]
+
+
+def download_flight_controller_firmware(release_info, vehicle="ArduPlane", timeout=60):
+    """Download every released image for one vehicle; return {board_id: path}."""
+    entries = flight_controller_images(release_info, vehicle)
     if not entries:
-        raise FirmwareUpdateError("This release has no flight controller firmware.")
+        raise FirmwareUpdateError(
+            f"This release has no {FC_VEHICLES.get(vehicle, vehicle)} flight controller firmware.")
     images = {}
     try:
         for entry in entries:
@@ -604,7 +620,8 @@ def flash_flight_controller(images, port, progress=None, timeout=45):
     images maps board_id -> .apj path. The board ID comes from the board's own
     bootloader, so firmware for another board (for example BOREALIS V2 output
     order on an ASCEND FC) is never written. Only ArduPilot USB devices are
-    opened. Parameters and calibration are kept by ArduPilot across updates.
+    opened. Parameters and calibration are kept by ArduPilot across updates of
+    the same vehicle; changing between ArduPlane and ArduCopter erases them.
     """
     import ardupilot_uploader
     firmwares = {}

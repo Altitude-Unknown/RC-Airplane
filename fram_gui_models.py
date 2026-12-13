@@ -893,6 +893,11 @@ def install_style(root):
     style.map("Treeview", background=[("selected", "#cfe9ed")], foreground=[("selected", COLORS["text"])])
 
 
+# Firmware Update choices that flash the flight controller, and their vehicle.
+FC_TARGET_VEHICLES = {"flight_controller": "ArduPlane", "flight_controller_quad": "ArduCopter"}
+FC_VEHICLE_NAMES = {"ArduPlane": "airplane", "ArduCopter": "quad"}
+
+
 class ConfiguratorFrame(ttk.Frame):
     """
     The whole configurator: connection bar plus the Models, Speaker Test,
@@ -902,16 +907,19 @@ class ConfiguratorFrame(ttk.Frame):
     embedded=True leaves out the title band, because the host window has its
     own. before_fc_flash(port) is called just before a flight controller is
     flashed, so a host holding that USB port open can let go of it first.
+    fc_vehicle() may return "ArduPlane" or "ArduCopter" for the flight
+    controller the host is connected to, so a vehicle change can be warned of.
 
     Tkinter apps are usually structured around callbacks. A callback is a
     function that runs when the user clicks a button, changes a value, or causes
     some other event. Methods named on_* below are mostly button callbacks.
     """
 
-    def __init__(self, master, embedded=False, before_fc_flash=None):
+    def __init__(self, master, embedded=False, before_fc_flash=None, fc_vehicle=None):
         super().__init__(master)
         self.embedded = embedded
         self.before_fc_flash = before_fc_flash
+        self.fc_vehicle = fc_vehicle
 
         # Create helper objects used by the UI callbacks.
         self.w = SerialWorker()
@@ -1212,7 +1220,8 @@ class ConfiguratorFrame(ttk.Frame):
                             ("Transmitter M0 only", "tx_samd21"),
                             ("Transmitter ESP32-C3 only", "tx_esp32c3"),
                             ("Receiver (Rx V4 or ASCEND flight controller built-in receiver)", "receiver_samd21"),
-                            ("Flight controller (ArduPlane)", "flight_controller")):
+                            ("Flight controller — airplane (ArduPlane)", "flight_controller"),
+                            ("Flight controller — quadcopter (ArduCopter)", "flight_controller_quad")):
             ttk.Radiobutton(target_frame, text=text, value=value,
                             variable=self.firmware_target_var,
                             command=self._on_firmware_target_changed).pack(anchor="w", pady=2)
@@ -1286,7 +1295,8 @@ class ConfiguratorFrame(ttk.Frame):
         """The single processor a local file is for, or None for 'both processors'."""
         return {"tx_samd21": "samd21", "tx_esp32c3": "esp32c3",
                 "receiver_samd21": "receiver_samd21",
-                "flight_controller": "flight_controller"}.get(self.firmware_target_var.get())
+                "flight_controller": "flight_controller",
+                "flight_controller_quad": "flight_controller"}.get(self.firmware_target_var.get())
 
     def _on_firmware_source_changed(self):
         if self._firmware_is_local():
@@ -1362,24 +1372,30 @@ class ConfiguratorFrame(ttk.Frame):
                     "The same firmware drives servos on a Rx V4 and sends SBUS to the flight "
                     "controller on the ASCEND board, whose receiver has its own USB connector. "
                     "Afterward, rebind it and verify controls and failsafe before flight.")
+        vehicle = FC_TARGET_VEHICLES.get(target, "ArduPlane")
+        quad = vehicle == "ArduCopter"
         boards = ""
         if self.firmware_release:
             names = [entry["board"] for entry in
-                     self.firmware_release["manifest"].get("flight_controllers", [])]
+                     firmware_updater.flight_controller_images(self.firmware_release, vehicle)]
             boards = ("\n\nThis release supports: " + ", ".join(names) + "." if names else
-                      "\n\nThis release has no flight controller firmware.")
+                      f"\n\nThis release has no {'quad' if quad else 'airplane'} flight controller firmware.")
+        firmware = "ArduCopter" if quad else "ArduPlane"
+        other = "airplane" if quad else "quad"
         flight_controller = (
-            "Flight controller: remove the propeller, connect the flight controller's USB port and "
-            "select it above. The configurator restarts it into its bootloader, checks which board "
-            "it is, and writes the matching ArduPlane firmware. Parameters and calibrations are "
-            "kept. Afterward, check the sensors, controls and failsafe before flight.\n\n"
+            f"Flight controller: remove the propeller{'s' if quad else ''}, connect the flight controller's "
+            "USB port and select it above. The configurator restarts it into its bootloader, checks which "
+            f"board it is, and writes the matching {firmware} firmware. Updating {firmware} keeps the "
+            f"parameters and calibrations. Changing a board from {other} to "
+            f"{'quad' if quad else 'airplane'} firmware erases them: save a backup first, then redo the "
+            "calibrations. Afterward, check the sensors, controls and failsafe before flight.\n\n"
             "Newly built board: hold BOOT and press RESET, then click Refresh Ports and choose "
             "\"Blank flight controller\". The configurator installs the bootloader first; press "
-            "RESET once when asked, and it then writes ArduPlane." + boards)
+            f"RESET once when asked, and it then writes {firmware}." + boards)
         if target == "tx_both": guide = samd + "\n\n" + esp
         elif target == "tx_esp32c3": guide = esp
         elif target == "receiver_samd21": guide = receiver
-        elif target == "flight_controller": guide = flight_controller
+        elif target in FC_TARGET_VEHICLES: guide = flight_controller
         else: guide = samd
         self.firmware_guide_var.set(guide)
 
@@ -1438,11 +1454,20 @@ class ConfiguratorFrame(ttk.Frame):
         return (f"\n\nLocal file: {info['name']}\n{info['summary']}\nSHA-256: {info['sha256']}\n\n"
                 "This file has not been checked against a release checksum.")
 
-    def on_flash_flight_controller(self):
+    def show_firmware_update(self, target):
+        """Open the Firmware Update tab with one target selected (used by ASCEND Flight Control)."""
+        self.nb.select(self.tab_firmware)
+        if not self.firmware_busy:
+            self.firmware_target_var.set(target)
+            self._on_firmware_target_changed()
+
+    def on_flash_flight_controller(self, vehicle="ArduPlane"):
         release = self.firmware_release
         local = self.firmware_local if self._firmware_is_local() else None
-        if local is None and not release["manifest"].get("flight_controllers"):
-            messagebox.showerror("Firmware update", "This release has no flight controller firmware.")
+        quad = vehicle == "ArduCopter"
+        kind = "quad" if quad else "airplane"
+        if local is None and not firmware_updater.flight_controller_images(release, vehicle):
+            messagebox.showerror("Firmware update", f"This release has no {kind} flight controller firmware.")
             return
         fc_port = self._selected_firmware_fc_port()
         if not fc_port:
@@ -1454,19 +1479,30 @@ class ConfiguratorFrame(ttk.Frame):
         if blank:
             intro = ("Disconnect the flight battery and connect only this one flight controller. Do not "
                      "unplug USB while it is being written.\n\nThis is a blank flight controller. The "
-                     "configurator first installs the ASCEND FC V4 bootloader, then writes ArduPlane. "
+                     f"configurator first installs the ASCEND FC V4 bootloader, then writes {vehicle}. "
                      "Use this only on an ASCEND FC V4 (Rev.2) board: a board that already has "
                      "firmware is refused.")
         else:
-            intro = ("Remove the propeller and disconnect the flight battery. Do not unplug USB while "
-                     "the flight controller is being written.\n\nThe flight controller restarts into its "
-                     "bootloader, and only firmware built for that exact board is written. Parameters and "
-                     "calibrations are kept.")
+            running = self.fc_vehicle() if self.fc_vehicle is not None else None
+            if running in FC_VEHICLE_NAMES and running != vehicle:
+                keep = (f"This flight controller is running {FC_VEHICLE_NAMES[running]} firmware. "
+                        f"Installing {kind} firmware ERASES all its parameters and calibrations. Save a "
+                        "backup first (All Parameters → Save Backup…), then redo the calibrations afterward.")
+            elif running == vehicle:
+                keep = "Parameters and calibrations are kept."
+            else:
+                keep = (f"Parameters and calibrations are kept if the board already runs {kind} firmware. "
+                        f"If it runs {'airplane' if quad else 'quad'} firmware, they are ERASED: save a "
+                        "backup first and redo the calibrations afterward.")
+            intro = (f"Remove the propeller{'s' if quad else ''} and disconnect the flight battery. Do not "
+                     "unplug USB while the flight controller is being written.\n\nThe flight controller "
+                     "restarts into its bootloader, and only firmware built for that exact board is "
+                     f"written. {keep}")
         if not messagebox.askyesno(
                 "Confirm flight controller update",
                 intro +
                 (self._local_firmware_confirmation() + "\n\nFlash this file?" if local else
-                 "\n\nContinue with the latest verified firmware?")):
+                 f"\n\nContinue with the latest verified {vehicle} firmware?")):
             return
         if self.before_fc_flash is not None:
             # e.g. ASCEND Flight Control closes its MAVLink connection to the FC first.
@@ -1490,7 +1526,7 @@ class ConfiguratorFrame(ttk.Frame):
                 progress("Restarting the flight controller into its bootloader…")
                 return firmware_updater.flash_flight_controller(
                     {info["board_id"]: info["path"]}, fc_port, progress)
-            images = firmware_updater.download_flight_controller_firmware(release)
+            images = firmware_updater.download_flight_controller_firmware(release, vehicle)
             try:
                 if blank:
                     return firmware_updater.flash_blank_flight_controller(images, progress)
@@ -1512,7 +1548,8 @@ class ConfiguratorFrame(ttk.Frame):
             messagebox.showinfo(
                 "Firmware update complete",
                 f"Updated the {result['board']} flight controller. Reconnect your ground station and "
-                "check the sensors, control surface directions, and failsafe before flight.")
+                + ("check the sensors, motor order and direction (props off), and failsafe before flight."
+                   if quad else "check the sensors, control surface directions, and failsafe before flight."))
         self._firmware_thread(work, completed)
 
     def on_flash_firmware(self):
@@ -1524,8 +1561,8 @@ class ConfiguratorFrame(ttk.Frame):
             messagebox.showerror("Firmware update",
                                  "Select a single processor and choose a firmware file for it.")
             return
-        if target == "flight_controller":
-            self.on_flash_flight_controller()
+        if target in FC_TARGET_VEHICLES:
+            self.on_flash_flight_controller(FC_TARGET_VEHICLES[target])
             return
         targets = {
             # The ESP32 goes first: flashing it erases its role, and the M0

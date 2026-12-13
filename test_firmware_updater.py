@@ -229,7 +229,71 @@ class FirmwareUpdaterTests(unittest.TestCase):
             asset = root / "out" / entry["asset"]
             self.assertEqual(entry["sha256"], hashlib.sha256(asset.read_bytes()).hexdigest())
 
-    def _release_with_flight_controllers(self, flight_controllers, fc_assets):
+    def test_release_packager_keeps_quad_out_of_the_old_list(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, content in (("tx.bin", b"tx"), ("esp.bin", b"esp")):
+                (root / name).write_bytes(content)
+            (root / "board").mkdir()
+            plane, copter = root / "board" / "arduplane.apj", root / "board" / "arducopter.apj"
+            plane.write_text(json.dumps({"magic": "APJFWv1", "board_id": 65093, "summary": "ASCENDFCRev2"}))
+            copter.write_text(json.dumps({"magic": "APJFWv1", "board_id": 65093, "summary": "ASCENDFCQuad"}))
+            subprocess.run([
+                sys.executable, "tools/package_transmitter_firmware.py",
+                "--samd-bin", str(root / "tx.bin"), "--esp-merged-bin", str(root / "esp.bin"),
+                "--flight-controller-apj", str(plane), "--flight-controller-apj", str(copter),
+                "--version", "test", "--output", str(root / "out"),
+            ], check=True)
+            manifest = json.loads((root / "out" / "transmitter-firmware-manifest.json").read_text())
+            # Configurators up to 2026.12.12.1 flash every "flight_controllers" entry by board ID.
+            self.assertEqual([e["vehicle"] for e in manifest["flight_controllers"]], ["ArduPlane"])
+            self.assertEqual([(e["vehicle"], e["asset"]) for e in manifest["flight_controller_images"]],
+                             [("ArduPlane", "altitude-unknown-fc-ascendfcrev2-arduplane.apj"),
+                              ("ArduCopter", "altitude-unknown-fc-ascendfcquad-arducopter.apj")])
+
+    def test_release_packager_rejects_unknown_vehicle_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, content in (("tx.bin", b"tx"), ("esp.bin", b"esp")):
+                (root / name).write_bytes(content)
+            apj = root / "firmware.apj"
+            apj.write_text(json.dumps({"magic": "APJFWv1", "board_id": 65093, "summary": "ASCENDFCRev2"}))
+            run = subprocess.run([
+                sys.executable, "tools/package_transmitter_firmware.py",
+                "--samd-bin", str(root / "tx.bin"), "--esp-merged-bin", str(root / "esp.bin"),
+                "--flight-controller-apj", str(apj), "--version", "test", "--output", str(root / "out"),
+            ], capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+
+    def test_quad_images_are_chosen_by_vehicle(self):
+        plane = {"board": "ASCENDFCRev2", "board_id": 65093, "vehicle": "ArduPlane",
+                 "asset": "plane.apj", "sha256": "a" * 64}
+        quad = {"board": "ASCENDFCQuad", "board_id": 65093, "vehicle": "ArduCopter",
+                "asset": "quad.apj", "sha256": "b" * 64}
+        result = self._release_with_flight_controllers([plane], ["plane.apj", "quad.apj"],
+                                                       fc_images=[plane, quad])
+        self.assertEqual([e["asset"] for e in updater.flight_controller_images(result, "ArduCopter")],
+                         ["quad.apj"])
+        self.assertEqual([e["asset"] for e in updater.flight_controller_images(result)], ["plane.apj"])
+        with mock.patch.object(updater, "_download_verified", return_value=Path("/tmp/x.apj")) as download:
+            images = updater.download_flight_controller_firmware(result, "ArduCopter")
+        self.assertEqual(images, {65093: Path("/tmp/x.apj")})
+        self.assertEqual(download.call_args.args[0], "url-quad.apj")
+
+    def test_older_release_has_airplane_only(self):
+        plane = {"board": "ASCENDFCRev2", "board_id": 65093, "asset": "plane.apj", "sha256": "a" * 64}
+        result = self._release_with_flight_controllers([plane], ["plane.apj"])
+        self.assertEqual(len(updater.flight_controller_images(result, "ArduPlane")), 1)
+        self.assertEqual(updater.flight_controller_images(result, "ArduCopter"), [])
+        with self.assertRaisesRegex(updater.FirmwareUpdateError, "no quad"):
+            updater.download_flight_controller_firmware(result, "ArduCopter")
+
+    def test_fetch_rejects_unknown_vehicle(self):
+        entry = {"board": "X", "board_id": 1, "vehicle": "ArduSub", "asset": "fc.apj", "sha256": "a" * 64}
+        with self.assertRaisesRegex(updater.FirmwareUpdateError, "flight controller"):
+            self._release_with_flight_controllers([], ["fc.apj"], fc_images=[entry])
+
+    def _release_with_flight_controllers(self, flight_controllers, fc_assets, fc_images=None):
         images = {"samd21": b"samd", "esp32c3": b"esp", "receiver_samd21": b"rx"}
         assets = [{"name": updater.MANIFEST_ASSET_NAME, "browser_download_url": "manifest"}]
         boards = {}
@@ -239,6 +303,8 @@ class FirmwareUpdaterTests(unittest.TestCase):
         assets += [{"name": name, "browser_download_url": "url-" + name} for name in fc_assets]
         release = {"tag_name": "v1", "assets": assets}
         manifest = {"schema": 1, "boards": boards, "flight_controllers": flight_controllers}
+        if fc_images is not None:
+            manifest["flight_controller_images"] = fc_images
         with mock.patch.object(updater, "_request_json",
                                side_effect=lambda url, timeout: release if "latest" in url else manifest):
             return updater.fetch_latest_firmware()
