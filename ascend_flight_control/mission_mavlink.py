@@ -88,8 +88,11 @@ class ConversionResult:
     warnings: list[str] = field(default_factory=list)
 
 
-def mission_to_items(mission: Mission) -> ConversionResult:
-    """Build the full ArduPlane item list, including home at index 0."""
+def mission_to_items(mission: Mission, copter: bool = False) -> ConversionResult:
+    """Build the full ArduPilot item list, including home at index 0.
+
+    copter=True writes it for a quad (ArduCopter): speeds are ground speeds,
+    waypoint hold times are kept, and takeoff has no pitch."""
     result = ConversionResult()
     home = mission.home
     if home.lat is None or home.lon is None:
@@ -110,6 +113,8 @@ def mission_to_items(mission: Mission) -> ConversionResult:
 
     if mission.waypoints[0].action != "takeoff":
         result.warnings.append(
+            "First waypoint is not a takeoff. A quad on the ground will not start this mission in AUTO; "
+            "it only flies it if it is already in the air." if copter else
             "First waypoint is not a takeoff. In AUTO the plane will only fly this mission if it is already airborne."
         )
 
@@ -118,13 +123,14 @@ def mission_to_items(mission: Mission) -> ConversionResult:
         label = f"Waypoint {index}"
 
         if wp.speed_mps and wp.speed_mps != current_speed and wp.action not in ("return_home",):
-            # param1 0 = airspeed, param3 -1 = leave throttle unchanged
+            # param1 0 = airspeed (plane), 1 = ground speed (quad); param3 -1 = leave throttle unchanged
             result.items.append(
-                MissionItem(mavlink.MAV_CMD_DO_CHANGE_SPEED, FRAME_MISSION, (0, float(wp.speed_mps), -1, 0), source_wp=wp.id)
+                MissionItem(mavlink.MAV_CMD_DO_CHANGE_SPEED, FRAME_MISSION, (1 if copter else 0, float(wp.speed_mps), -1, 0),
+                            source_wp=wp.id)
             )
             current_speed = wp.speed_mps
 
-        nav = _nav_item(wp, label, result)
+        nav = _nav_item(wp, label, result, copter)
         if nav:
             result.items.append(nav)
 
@@ -135,7 +141,9 @@ def mission_to_items(mission: Mission) -> ConversionResult:
 
         _append_event(wp, label, result)
 
-        if wp.event.hold_seconds and wp.action != "loiter":
+        if copter and wp.event.hold_seconds and nav is not None and nav.command == mavlink.MAV_CMD_NAV_WAYPOINT:
+            pass  # a quad hovers there for the hold time (param1 of its waypoint)
+        elif wp.event.hold_seconds and wp.action != "loiter":
             result.warnings.append(
                 f"{label}: hold time is ignored by planes except on loiter waypoints."
             )
@@ -156,19 +164,23 @@ def uses_camera(mission: Mission) -> bool:
                for wp in mission.waypoints)
 
 
-def _nav_item(wp, label, result: ConversionResult) -> MissionItem | None:
+def _nav_item(wp, label, result: ConversionResult, copter: bool = False) -> MissionItem | None:
     alt = float(wp.altitude_m)
     action = wp.action
     if action in ("waypoint", "set_servo", "camera_trigger"):
-        return MissionItem(mavlink.MAV_CMD_NAV_WAYPOINT, lat=wp.lat, lon=wp.lon, alt=alt, source_wp=wp.id)
+        # param1 = hold time: a quad hovers there that long; a plane ignores it.
+        hold = float(max(0, wp.event.hold_seconds)) if copter else 0.0
+        return MissionItem(mavlink.MAV_CMD_NAV_WAYPOINT, params=(hold, 0, 0, 0),
+                           lat=wp.lat, lon=wp.lon, alt=alt, source_wp=wp.id)
     if action == "takeoff":
         if alt <= 0:
             result.errors.append(f"{label}: takeoff altitude must be above zero.")
+        pitch = 0.0 if copter else TAKEOFF_PITCH_DEG  # a quad climbs straight up
         return MissionItem(
-            mavlink.MAV_CMD_NAV_TAKEOFF, params=(TAKEOFF_PITCH_DEG, 0, 0, 0), lat=wp.lat, lon=wp.lon, alt=alt, source_wp=wp.id
+            mavlink.MAV_CMD_NAV_TAKEOFF, params=(pitch, 0, 0, 0), lat=wp.lat, lon=wp.lon, alt=alt, source_wp=wp.id
         )
     if action == "loiter":
-        return _loiter_item(wp, label, alt, result)
+        return _loiter_item(wp, label, alt, result, copter)
     if action == "return_home":
         return MissionItem(mavlink.MAV_CMD_NAV_RETURN_TO_LAUNCH, source_wp=wp.id)
     if action == "land":
@@ -177,7 +189,7 @@ def _nav_item(wp, label, result: ConversionResult) -> MissionItem | None:
     return None
 
 
-def _loiter_item(wp, label, alt, result: ConversionResult) -> MissionItem | None:
+def _loiter_item(wp, label, alt, result: ConversionResult, copter: bool = False) -> MissionItem | None:
     """ArduPlane loiter commands. Direction is the sign of param3 (negative = counter-clockwise).
 
     - forever: NAV_LOITER_UNLIM, param3 = radius (0 = WP_LOITER_RAD)
@@ -194,7 +206,10 @@ def _loiter_item(wp, label, alt, result: ConversionResult) -> MissionItem | None
     sign = 1.0 if lo.clockwise else -1.0
     where = dict(lat=wp.lat, lon=wp.lon, alt=alt, source_wp=wp.id)
     if lo.mode == "time":
-        if lo.radius_m:
+        if copter and lo.radius_m:
+            result.warnings.append(f"{label}: a quad hovers in place for a timed loiter; "
+                                   f"the {lo.radius_m} m radius is not used.")
+        elif lo.radius_m:
             result.warnings.append(f"{label}: timed loiters always use the default loiter radius "
                                    f"(WP_LOITER_RAD); the {lo.radius_m} m radius is not used.")
         return MissionItem(mavlink.MAV_CMD_NAV_LOITER_TIME, params=(float(lo.seconds), 0, sign, 0), **where)
@@ -206,7 +221,8 @@ def _loiter_item(wp, label, alt, result: ConversionResult) -> MissionItem | None
                                    f"{radius} m becomes {rounded} m.")
             radius = rounded
         return MissionItem(mavlink.MAV_CMD_NAV_LOITER_TURNS, params=(float(lo.turns), 0, sign * radius, 0), **where)
-    result.warnings.append(f"{label}: loiters forever, until the flight mode is changed.")
+    result.warnings.append(f"{label}: " + ("hovers there" if copter else "loiters") +
+                           " forever, until the flight mode is changed.")
     return MissionItem(mavlink.MAV_CMD_NAV_LOITER_UNLIM, params=(0, 0, sign * radius, 0), **where)
 
 
@@ -295,6 +311,8 @@ def items_to_mission(items: list[MissionItem], name: str = "Downloaded Mission")
             last = Waypoint(id=mission.next_waypoint_id(), lat=lat, lon=lon,
                             altitude_m=round(item.alt, 2), speed_mps=speed, action=action)
             p1, p3 = item.params[0], item.params[2]
+            if c == cmd.MAV_CMD_NAV_WAYPOINT and p1 > 0:
+                last.event.hold_seconds = int(round(p1))  # a quad's hover time at the waypoint
             if c == cmd.MAV_CMD_NAV_LOITER_TIME:
                 last.loiter = LoiterSettings(mode="time", seconds=int(round(p1)), clockwise=p3 >= 0)
             elif c == cmd.MAV_CMD_NAV_LOITER_TURNS:

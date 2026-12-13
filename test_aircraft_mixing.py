@@ -68,6 +68,23 @@ int main() {
  m.reserved[3]=255;
  controlsToUs(.2,.4,.6,-1,m,false,o);
  assert(o[0]==1600 && o[1]==1700 && o[2]==1800);
+ // Quad: straight channels; subtrim, the aileron-to-rudder mix and
+ // mode-linked full rates are all ignored, so centered sticks give 1500.
+ txcf_model_v1_t q{};
+ for(int i=0;i<4;i++){q.rates_pct[i]=100;q.endpoints_us[i][0]=1000;q.endpoints_us[i][1]=2000;}
+ q.reserved[3]=TXCF_TYPE_QUAD;
+ q.subtrim_us[0]=175; q.subtrim_us[1]=-50; q.subtrim_us[2]=80;
+ q.reserved[1]=1; q.reserved[2]=50;
+ controlsToUs(0,0,0,-1,q,false,o);
+ assert(o[0]==1500 && o[1]==1500 && o[2]==1500 && o[3]==1000);
+ controlsToUs(0,1,0,1,q,false,o);
+ assert(o[0]==1500 && o[1]==2000 && o[3]==2000);
+ q.rates_pct[1]=50;
+ controlsToUsForMode(0,1,0,-1,q,false,true,o);
+ assert(o[1]==1750);
+ q.reserved[0]=1;
+ controlsToUs(1,0,0,-1,q,false,o);
+ assert(o[0]==1000);
 }
 '''
             with tempfile.TemporaryDirectory() as tmp:

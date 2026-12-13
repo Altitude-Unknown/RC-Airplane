@@ -58,6 +58,47 @@ TRAINER_EXPO = [40, 40, 40, 0]
 TRAINER_BUTTONS = dict(d10_function=2, d7_function=2, ch5_rate_mode=1)
 
 
+# The model "New Quad" creates. Full rates and no expo: ArduCopter shapes the
+# sticks itself. D10 toggles CH5 (flight mode), D7 toggles CH6 (AUTO), as on
+# the Trainer model, but with no mode-linked rates.
+QUAD_MODEL_NAME = "Quad"
+QUAD_BUTTONS = dict(d10_function=2, d7_function=2, ch5_rate_mode=0)
+
+
+def is_quad(model: dict) -> bool:
+    return model.get("aircraft_type", 0) == QUAD_TYPE
+
+
+def quad_rules(model: dict) -> dict:
+    """What the transmitter firmware does with a Quad model, made explicit in
+    the stored model: no subtrim, no mixing and no mode-linked rates."""
+    if is_quad(model):
+        model["subtrim"] = [0, 0, 0, 0]
+        model["ail_to_rud_mix_enabled"] = False
+        model["vtail_rudder_reverse"] = False
+        model["ch5_rate_mode"] = 0
+    return model
+
+
+def default_quad_model(name: str = QUAD_MODEL_NAME) -> dict:
+    return dict(
+        name=name,
+        bind_code=random.randint(1, 0x7FFF),
+        rates=[100, 100, 100, 100],
+        expo=[0, 0, 0, 0],
+        dr_switch=0,
+        active_rates=False,
+        subtrim=[0, 0, 0, 0],
+        endpoints=[[1000, 2000] for _ in range(4)],
+        reverse=[False, False, False, False],
+        ail_to_rud_mix_enabled=False,
+        ail_to_rud_mix_percent=30,
+        aircraft_type=QUAD_TYPE,
+        vtail_rudder_reverse=False,
+        **QUAD_BUTTONS,
+    )
+
+
 def fix_throttle_shaping(model: dict) -> dict:
     """Force full-rate, no-expo throttle (rates and expo are not offered for it)."""
     model["rates"][THROTTLE_CH] = 100
@@ -224,7 +265,11 @@ HDR_FMT = "<I H H H I 18s"   # 32 bytes header: 4+2+2+2+4+18
 MODEL_FMT_NOCRC = "<16s H 4b 4b B B 4h 8H 6s"  # 58 bytes
 MODEL_FMT       = MODEL_FMT_NOCRC + " H"       # +2 = 60
 
-AIRCRAFT_TYPES = ("Conventional / T-tail", "V-tail (ruddervators)", "Flying wing (elevons)")
+AIRCRAFT_TYPES = ("Conventional / T-tail", "V-tail (ruddervators)", "Flying wing (elevons)",
+                  "Quadcopter (flight controller mixes)")
+QUAD_TYPE = 3
+QUAD_HELP = ("Quad: straight channels; the flight controller mixes the motors. "
+             "Trims, subtrim, aileron-to-rudder mix and mode-linked rates are off.")
 
 D10_FUNCTIONS = ("Trainer", "Channel 5 — Momentary", "Channel 5 — Toggle")
 D7_FUNCTIONS = ("Disabled", "Channel 6 — Momentary", "Channel 6 — Toggle")
@@ -246,6 +291,7 @@ def validate_model_controls(model: dict) -> dict:
     """Clamp editable controls and reject endpoints that collapse a channel."""
     if model.get("aircraft_type", 0) not in range(len(AIRCRAFT_TYPES)):
         raise ValueError("Unsupported aircraft type")
+    quad_rules(model)
     button_config(model)
     fix_throttle_shaping(model)
     for i in range(4):
@@ -594,8 +640,11 @@ class ModelsStore:
         name_bytes = model["name"].encode("utf-8")[:15] + b"\x00"
         name_bytes = name_bytes.ljust(16, b"\x00")
 
+        model = quad_rules(dict(model, subtrim=list(model["subtrim"])))
         config = button_config(model)
         info = getattr(self.w, "device_info", None)
+        if is_quad(model) and info is not None and not info.get("quad_models"):
+            raise ValueError("Update the transmitter M0 firmware before saving a Quad model.")
         if config and info is not None and not info.get("button_channels"):
             raise ValueError("Update the transmitter M0 firmware before saving button channels.")
         if model.get("ch5_rate_mode", 0) and info is not None and not info.get("mode_rates"):
@@ -939,9 +988,10 @@ class ConfiguratorFrame(ttk.Frame):
         self.models_list.pack(side='top', fill='y')
         btns = ttk.Frame(left, style="Panel.TFrame"); btns.pack(side='top', pady=10)
         ttk.Button(btns, text="New", command=self.on_new_model).grid(row=0, column=0, padx=2)
-        ttk.Button(btns, text="Rename", command=self.on_rename_model).grid(row=0, column=1, padx=2)
-        ttk.Button(btns, text="Delete", command=self.on_delete_model).grid(row=0, column=2, padx=2)
-        ttk.Button(btns, text="Set Active", command=self.on_set_active).grid(row=0, column=3, padx=2)
+        ttk.Button(btns, text="New Quad", command=self.on_new_quad_model).grid(row=0, column=1, padx=2)
+        ttk.Button(btns, text="Rename", command=self.on_rename_model).grid(row=0, column=2, padx=2)
+        ttk.Button(btns, text="Delete", command=self.on_delete_model).grid(row=0, column=3, padx=2)
+        ttk.Button(btns, text="Set Active", command=self.on_set_active).grid(row=0, column=4, padx=2)
 
         # Right side: editor for the selected model's values.
         right = ttk.Frame(models_body, style="Panel.TFrame"); right.pack(side='left', fill='both', expand=True)
@@ -982,14 +1032,17 @@ class ConfiguratorFrame(ttk.Frame):
         ttk.Checkbutton(form, text="High Rates Active", variable=self.dr_active_var).grid(row=0, column=7, sticky='w', padx=6)
 
         ttk.Label(form, text="Aircraft Type", style="Panel.TLabel").grid(row=1, column=0, sticky='e', pady=4)
-        ttk.Combobox(form, textvariable=self.aircraft_type_var, values=AIRCRAFT_TYPES,
-                     state="readonly", width=26).grid(row=1, column=1, columnspan=3, sticky='w', padx=6)
-        ttk.Label(form, text="V-tail: RUD + ELE outputs · Elevons: AIL + ELE outputs",
+        type_combo = ttk.Combobox(form, textvariable=self.aircraft_type_var, values=AIRCRAFT_TYPES,
+                                  state="readonly", width=32)
+        type_combo.grid(row=1, column=1, columnspan=3, sticky='w', padx=6)
+        type_combo.bind("<<ComboboxSelected>>", lambda _e: self._apply_type_rules())
+        self.type_help_var = tk.StringVar(value="V-tail: RUD + ELE outputs · Elevons: AIL + ELE outputs")
+        ttk.Label(form, textvariable=self.type_help_var, wraplength=680,
                   style="Muted.TLabel").grid(row=2, column=0, columnspan=8, sticky='w', pady=4)
 
-        ttk.Checkbutton(form, text="Reverse rudder input (V-tail only)",
-                        variable=self.vtail_rudder_reverse_var).grid(
-                            row=3, column=0, columnspan=8, sticky='w', pady=4)
+        self.vtail_reverse_check = ttk.Checkbutton(form, text="Reverse rudder input (V-tail only)",
+                        variable=self.vtail_rudder_reverse_var)
+        self.vtail_reverse_check.grid(row=3, column=0, columnspan=8, sticky='w', pady=4)
 
         button_frame = ttk.LabelFrame(right, text="Button channels", padding=(12, 8))
         button_frame.pack(fill='x', pady=(0, 6))
@@ -1014,15 +1067,17 @@ class ConfiguratorFrame(ttk.Frame):
 
         mix_frame = ttk.LabelFrame(right, text="Control Mixing", padding=(12, 8))
         mix_frame.pack(fill='x', pady=(0, 6))
-        ttk.Checkbutton(
+        self.mix_check = ttk.Checkbutton(
             mix_frame, text="Mix aileron into rudder",
             variable=self.ail_rud_mix_enabled_var
-        ).pack(side='left')
+        )
+        self.mix_check.pack(side='left')
         ttk.Label(mix_frame, text="Rudder amount:", style="Panel.TLabel").pack(side='left', padx=(18, 5))
-        ttk.Spinbox(
+        self.mix_spin = ttk.Spinbox(
             mix_frame, from_=-100, to=100, increment=5, width=6,
             textvariable=self.ail_rud_mix_percent_var
-        ).pack(side='left')
+        )
+        self.mix_spin.pack(side='left')
         ttk.Label(
             mix_frame,
             text="%  (negative reverses the mix direction)",
@@ -1747,6 +1802,9 @@ class ConfiguratorFrame(ttk.Frame):
             # Throttle has no rates or expo.
             if rowid == f"ch{THROTTLE_CH}" and editable_cols[colid] in ("Rate%", "Expo%"):
                 return
+            # Quads have no subtrim: the flight controller sets level.
+            if editable_cols[colid] == "Subtrim" and self._editor_is_quad():
+                return
 
             # bbox gives the pixel rectangle of the clicked cell. We place a
             # normal Entry widget directly on top of that rectangle.
@@ -1908,6 +1966,32 @@ class ConfiguratorFrame(ttk.Frame):
             self.button_status_var.set("Student radio: D10 is reserved. The master controls aircraft Channels 5 and 6.")
         else:
             self.button_status_var.set("D10 Trainer reserves the button for handoff. Channel 5 disables student control.")
+        self._apply_type_rules()
+
+    def _editor_is_quad(self) -> bool:
+        return self.aircraft_type_var.get() == AIRCRAFT_TYPES[QUAD_TYPE]
+
+    def _apply_type_rules(self):
+        """Grey out what a Quad model does not use, and show its subtrim as a dash."""
+        quad = self._editor_is_quad()
+        self.type_help_var.set(QUAD_HELP if quad else "V-tail: RUD + ELE outputs · Elevons: AIL + ELE outputs")
+        for widget in (self.vtail_reverse_check, self.mix_check, self.mix_spin):
+            widget.state(["disabled"] if quad else ["!disabled"])
+        if quad:
+            self.vtail_rudder_reverse_var.set(False)
+            self.ail_rud_mix_enabled_var.set(False)
+            self.ch5_rate_mode_var.set(CH5_RATE_MODES[0])
+            self.ch5_rate_mode_combo.config(state="disabled")
+        elif self.w.device_info.get("radio_role") != "STUDENT":
+            self.ch5_rate_mode_combo.config(state="readonly")
+        for ch in range(4):
+            values = list(self.tree.item(f"ch{ch}", "values"))
+            if len(values) > 3:
+                if quad:
+                    values[3] = NOT_ADJUSTABLE
+                elif str(values[3]) == NOT_ADJUSTABLE:
+                    values[3] = 0
+                self.tree.item(f"ch{ch}", values=values)
 
     def _show_role_status(self, status):
         self.role_vars["student_link"].set(status.get("student_link", "Not reported by older firmware"))
@@ -2107,6 +2191,35 @@ class ConfiguratorFrame(ttk.Frame):
         index = sel[0]
         return index
 
+    def on_new_quad_model(self):
+        """Add a Quad model: full rates, no expo, no trims, D10 = CH5 (flight
+        mode) and D7 = CH6 (AUTO), both toggles."""
+        info = self.w.device_info or {}
+        if not info.get("quad_models"):
+            messagebox.showerror("Update needed", "Update the transmitter M0 firmware before adding a Quad model.")
+            return
+        hdr = self.store.ensure_header()
+        slot = next((i for i in range(hdr["total_slots"]) if not (hdr["used_bitmap"] >> i) & 1), None)
+        if slot is None:
+            messagebox.showerror("Full", "No empty slots")
+            return
+        name = simpledialog.askstring("New Quad", "Model name:", initialvalue=QUAD_MODEL_NAME) or f"Quad{slot}"
+        try:
+            model = write_default_model(self.store, slot, default_quad_model(name[:15]))
+        except Exception as e:
+            messagebox.showerror("New Quad failed", str(e))
+            return
+        hdr["used_bitmap"] |= (1 << slot)
+        self.store.write_header(hdr)
+        self.refresh_model_list()
+        messagebox.showinfo(
+            "Quad model added",
+            f"\"{model['name']}\" was added in slot {slot} (bind code {model['bind_code'] & 0x7FFF}). "
+            "Select it and press Set Active, then bind the receiver to it.\n\n"
+            "Trim buttons do nothing on a Quad model: level the quad with the flight "
+            "controller's accelerometer calibration instead."
+            + (" CH5 (D10) and CH6 (D7) toggle flight mode and AUTO." if model.get("d10_function") else ""))
+
     def on_new_model(self):
         # Find the first unused slot and create a default model there.
         hdr = self.store.ensure_header()
@@ -2186,8 +2299,8 @@ class ConfiguratorFrame(ttk.Frame):
         self.d10_function_var.set(D10_FUNCTIONS[m.get("d10_function", 0)])
         self.d7_function_var.set(D7_FUNCTIONS[m.get("d7_function", 0)])
         self.ch5_rate_mode_var.set(CH5_RATE_MODES[m.get("ch5_rate_mode", 0)])
-        self._update_button_role()
         self.aircraft_type_var.set(AIRCRAFT_TYPES[m.get("aircraft_type", 0)])
+        self._update_button_role()
         self.vtail_rudder_reverse_var.set(bool(m.get("vtail_rudder_reverse", False)))
         self.name_var.set(m["name"])
         self.bind_var.set(str(m["bind_code"]))
@@ -2210,7 +2323,7 @@ class ConfiguratorFrame(ttk.Frame):
         for ch in range(4):
             rate = m["rates"][ch] if ch != THROTTLE_CH else NOT_ADJUSTABLE
             expo = m["expo"][ch] if ch != THROTTLE_CH else NOT_ADJUSTABLE
-            sub  = m["subtrim"][ch]
+            sub  = m["subtrim"][ch] if not is_quad(m) else NOT_ADJUSTABLE
             mn, mx = m["endpoints"][ch]
             rev = "Yes" if ("reverse" in m and m["reverse"][ch]) else "No"
             label = str(names[ch]).strip() if ch < len(names) else CHANNEL_DEFAULT_NAMES[ch]
@@ -2245,7 +2358,7 @@ class ConfiguratorFrame(ttk.Frame):
             else:
                 model["rates"][ch] = int(v[1])
                 model["expo"][ch] = int(v[2])
-            model["subtrim"][ch] = int(v[3])
+            model["subtrim"][ch] = 0 if str(v[3]) == NOT_ADJUSTABLE else int(v[3])
             model["endpoints"][ch]= [int(v[4]), int(v[5])]
 
         # collect reverse flags (column 6)

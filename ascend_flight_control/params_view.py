@@ -37,9 +37,10 @@ ERROR = "#b91c1c"
 UNIT_NAMES = {"ds": "tenths of a second", "cs": "hundredths of a second", "m/s/s": "m/s²", "PWM": "µs"}
 
 
-def load_metadata() -> tuple[dict, str]:
+def load_metadata(vehicle: str = "ArduPlane") -> tuple[dict, str]:
+    """Parameter names, ranges and options for "ArduPlane" or "ArduCopter"."""
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-    path = base / "param_metadata" / "ArduPlane.json"
+    path = base / "param_metadata" / f"{vehicle}.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -109,6 +110,12 @@ class ParamStore:
 
     def info(self, name: str) -> dict:
         return self.meta.get(name, {})
+
+    def set_metadata(self, metadata: dict) -> None:
+        """Switch to another vehicle's metadata (the FC changed between Plane and Copter)."""
+        if metadata is not self.meta:
+            self.meta = metadata
+            self.notify()
 
     def value(self, name: str) -> float:
         return self.pending.get(name, self.params[name].value)
@@ -258,15 +265,17 @@ class TabHeader(tk.Frame):
 # --------------------------------------------------------------------------
 
 class SettingsTab(tk.Frame):
-    def __init__(self, parent, store: ParamStore, actions: dict[str, Callable[[], None]], units=None):
+    def __init__(self, parent, store: ParamStore, actions: dict[str, Callable[[], None]], units=None,
+                 catalog=None, title: str = "Aircraft Settings"):
         super().__init__(parent, bg=BG)
+        self.catalog = catalog if catalog is not None else CATALOG
         self.units = units
         self.store = store
         self.actions = actions
         self.group_index = 0
         self.errors: dict[str, str] = {}
 
-        TabHeader(self, "Aircraft Settings", store, actions).pack(fill="x", padx=16, pady=(14, 10))
+        TabHeader(self, title, store, actions).pack(fill="x", padx=16, pady=(14, 10))
 
         main = tk.Frame(self, bg=BG)
         main.pack(fill="both", expand=True, padx=16)
@@ -296,7 +305,7 @@ class SettingsTab(tk.Frame):
     def refresh_nav(self):
         selected = self.group_index
         self.nav.delete(0, "end")
-        for group in CATALOG:
+        for group in self.catalog:
             changed = sum(1 for s in group.settings if self.store.is_changed(s.name))
             self.nav.insert("end", f"  {group.title}" + (f"   ● {changed}" if changed else ""))
         self.nav.selection_set(selected)
@@ -319,7 +328,7 @@ class SettingsTab(tk.Frame):
         body = self.content.body
         for child in body.winfo_children():
             child.destroy()
-        group = CATALOG[self.group_index]
+        group = self.catalog[self.group_index]
 
         tk.Label(body, text=group.title, bg=BG, fg=TEXT, font=("TkDefaultFont", 17, "bold")).pack(anchor="w", pady=(2, 2))
         tk.Label(body, text=group.intro, bg=BG, fg=MUTED, font=("TkDefaultFont", 13),

@@ -30,6 +30,7 @@ datas = esptool_datas + usb_datas + [
     (str(ROOT / "assets" / "altitude_unknown_icon.png"), "assets"),
     (str(ROOT / "assets" / "app_icons" / "ascend_flight_control.png"), "assets/app_icons"),
     (str(APP / "param_metadata" / "ArduPlane.json"), "param_metadata"),
+    (str(APP / "param_metadata" / "ArduCopter.json"), "param_metadata"),
 ]
 binaries = esptool_binaries + usb_binaries + [(str(bossac), "tools")]
 if IS_MAC:
