@@ -257,7 +257,8 @@ class FlightControlApp(tk.Tk):
         self.configurator = None
         if rc_configurator is not None:
             self.configurator = rc_configurator.ConfiguratorFrame(
-                self.notebook, embedded=True, before_fc_flash=self.release_fc_port)
+                self.notebook, embedded=True, before_fc_flash=self.release_fc_port,
+                fc_vehicle=self.connected_vehicle)
             self.notebook.add(self.configurator, text="RC Configurator")
         else:
             missing = tk.Frame(self.notebook, bg="#f3f6f8")
@@ -931,6 +932,13 @@ class FlightControlApp(tk.Tk):
         self.conn_combo["values"] = choices
         if not self.conn_var.get() and choices:
             self.conn_var.set(choices[0])
+
+    def connected_vehicle(self) -> str | None:
+        """ArduPlane or ArduCopter for a connected flight controller, else None."""
+        link = self.fc_link
+        if link is None or not link.status.connected or link.status.vehicle_type is None:
+            return None
+        return "ArduCopter" if link.status.is_copter else "ArduPlane"
 
     def release_fc_port(self, port: str):
         """Called by the RC Configurator just before it flashes the flight controller."""

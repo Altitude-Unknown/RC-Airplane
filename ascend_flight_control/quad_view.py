@@ -37,7 +37,7 @@ from quad_motors import (
 FONT = "TkDefaultFont"
 OK_GREEN = "#1f8a4c"
 NOT_QUAD = ("Connect a flight controller running the ASCEND quad firmware (ArduCopter). "
-            "This tab works only with a quad.")
+            "This tab works only with a quad. To turn a flight controller into a quad, see the Firmware page.")
 
 
 def draw_motor_diagram(canvas: tk.Canvas, active: int | None = None, w: int = 380, h: int = 340):
@@ -88,12 +88,14 @@ class QuadTab(tk.Frame):
         self.motors_page = ScrollFrame(self.pages)
         self.esc_page = ScrollFrame(self.pages)
         self.spin_page = ScrollFrame(self.pages)
+        self.firmware_page = ScrollFrame(self.pages)
         self.settings = SettingsTab(self.pages, self.store, settings_actions, units,
                                     catalog=COPTER_CATALOG, title="Quad Settings")
         self.pages.add(self.motors_page, text="Motors")
         self.pages.add(self.esc_page, text="ESC Calibration")
         self.pages.add(self.spin_page, text="Motor Spin")
         self.pages.add(self.settings, text="Quad Settings")
+        self.pages.add(self.firmware_page, text="Firmware")
 
         self.props_off_var = tk.BooleanVar(value=False)
         self.percent_var = tk.IntVar(value=7)
@@ -108,6 +110,7 @@ class QuadTab(tk.Frame):
         self.build_motors(self.motors_page.body)
         self.build_esc(self.esc_page.body)
         self.build_spin(self.spin_page.body)
+        self.build_firmware(self.firmware_page.body)
         self.store.subscribe(self.on_params)
         self.on_params()
         self.after(100, self.poll)
@@ -273,6 +276,33 @@ class QuadTab(tk.Frame):
         self.app.write_params()
 
     # -- motor spin -------------------------------------------------------------------------
+
+    # -- firmware --------------------------------------------------------------------
+
+    def build_firmware(self, body):
+        card = self.card(body, "Quad firmware",
+                         "The ASCEND flight controller flies a quad with ArduCopter firmware. The latest tested "
+                         "version is published with every ASCEND software release, next to the airplane "
+                         "firmware, and the RC Configurator tab installs it.")
+        self.steps(card, [
+            "Take the propellers off and disconnect the flight battery. Connect the flight controller's USB.",
+            "Changing an airplane flight controller to a quad ERASES all its parameters and calibrations. "
+            "Connect first and save a backup (All Parameters → Save Backup…). Updating a quad keeps them.",
+            "Click Open Firmware Update. In the RC Configurator tab, click Check GitHub, select the flight "
+            "controller's USB port, and click Download and Flash Latest.",
+            "Reconnect here. After a change from airplane, redo the accelerometer and compass calibration "
+            "(Calibration tab) and set up the ESCs and motors on the pages of this tab.",
+        ])
+        ttk.Button(card, text="Open Firmware Update", style="Accent.TButton",
+                   command=self.open_firmware_update).pack(anchor="w", pady=(14, 0))
+
+    def open_firmware_update(self):
+        configurator = getattr(self.app, "configurator", None)
+        if configurator is None:
+            messagebox.showerror("Quad firmware", "The RC Configurator could not be loaded in this app.")
+            return
+        self.app.notebook.select(configurator)
+        configurator.show_firmware_update("flight_controller_quad")
 
     def build_spin(self, body):
         card = self.card(body, "Motor spin when armed",
