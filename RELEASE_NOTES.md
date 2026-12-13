@@ -1,23 +1,22 @@
-Quadcopter support for the ASCEND flight controller running ArduCopter.
+Quad flight controller firmware, installed from the apps.
 
-- **Quad models (RC Configurator).** **New Quad** makes a model of the new
-  **Quadcopter** aircraft type: the flight controller does all the mixing, so
-  trims, subtrim, the aileron-rudder mix and mode-linked rates are off, and
-  the sticks always center at 1500. **D10** toggles CH5 (Stabilize / AltHold)
-  and **D7** toggles CH6 (AUTO), as on the airplane. Saving a Quad model needs
-  the transmitter M0 firmware from this release.
-- **Transmitter firmware.** The M0 recognizes Quad models: trim buttons do
-  nothing and stored subtrim is ignored. Airplane models are unchanged.
-- **Quad tab (ASCEND Flight Control).** When a quad connects, the app switches
-  to quad mode by itself: Copter settings, a Calibration tab worded for a
-  quad, and a new **Quad** tab with a motor order diagram and props-off motor
-  test, guided ESC calibration, motor spin setup, and Quad Settings (flight
-  modes, return home, speeds, limits, failsafes, geofence, arming). Airplane
-  Aircraft Settings is hidden while a quad is connected.
-- **Quad missions.** Uploads to a quad use ground speed, hold time at
-  waypoints, and a straight-up takeoff.
+- **Quad firmware in every release.** The release now carries ArduCopter
+  firmware for the ASCEND flight controller (board ASCENDFCQuad, git 87d03f82)
+  next to the airplane firmware. It is bench-tested but has not flown yet.
+- **Firmware Update:** choose **Flight controller — quadcopter (ArduCopter)**
+  to install the latest quad firmware, or **Flight controller — airplane
+  (ArduPlane)** for the airplane. Updating keeps a board's parameters;
+  changing a board between airplane and quad erases them, and the app says so
+  before it starts. ASCEND Flight Control also names the vehicle the connected
+  board runs.
+- **Quad tab → Firmware** (ASCEND Flight Control) explains the steps and opens
+  the quad firmware update.
 
-The quad flight controller firmware is not part of this release yet.
+Configurators older than this release only ever install the airplane firmware.
+
+Previous release (2026.12.12.1): Quad models in the RC Configurator and the
+transmitter, and the Quad tab in ASCEND Flight Control (motor test, ESC
+calibration, motor spin, Quad Settings).
 
 ASCEND Flight Control is a **beta**: back up your settings (**Aircraft
 Settings → Save Backup…**) before changing anything.

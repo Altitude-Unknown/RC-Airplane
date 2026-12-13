@@ -472,6 +472,11 @@ class LocalFirmwareTests(unittest.TestCase):
         info = updater.validate_local_firmware(apj, "flight_controller")
         self.assertEqual(info["board_id"], expected)
 
+    def test_released_quad_apj_accepted(self):
+        apj = Path(__file__).parent / "flight_controller_firmware" / "ASCENDFCRev2" / "arducopter.apj"
+        info = updater.validate_local_firmware(apj, "flight_controller")
+        self.assertEqual((info["board_id"], json.loads(apj.read_text())["summary"]), (65093, "ASCENDFCQuad"))
+
     def test_flight_controller_requires_apj(self):
         with self.assertRaisesRegex(updater.FirmwareUpdateError, ".apj"):
             updater.validate_local_firmware(self.write("fc.bin", b"x"), "flight_controller")

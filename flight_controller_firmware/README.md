@@ -1,14 +1,19 @@
 # Flight controller firmware
 
-ArduPlane images that the configurator release publishes. The release workflow
-checks `SHA256SUMS`, then packages every `<board>/arduplane.apj` into the
-release manifest (`flight_controllers`). The configurator downloads them,
-reboots the connected flight controller into its bootloader, and writes only
-the image whose board ID matches the one the bootloader reports.
+ArduPlane (airplane) and ArduCopter (quad) images that the configurator release
+publishes. The release workflow checks `SHA256SUMS`, then packages every
+`<board>/arduplane.apj` and `<board>/arducopter.apj` into the release manifest.
+`flight_controller_images` lists both vehicles; `flight_controllers` lists only
+ArduPlane, because configurators up to 2026.12.12.1 flash every entry there by
+board ID. The user picks airplane or quad in Firmware Update; the configurator
+downloads that vehicle's images, reboots the connected flight controller into
+its bootloader, and writes only the image whose board ID matches the one the
+bootloader reports. Changing vehicle erases the board's parameters.
 
 | Board | Board ID | Notes |
 | --- | --- | --- |
 | ASCENDFCRev2 | 65093 | ASCEND flight controller (V4 hardware). Outputs 1–4 are throttle/aileron/elevator/rudder. Standard mounting (components up, I2C header forward) is `AHRS_ORIENTATION=0`. Onboard GPS over I2C. Ships the flight-tested airplane setup and Bind trim-save (`RC7_OPTION 155`) as defaults. |
+| ASCENDFCQuad (`ASCENDFCRev2/arducopter.apj`) | 65093 | The same board flying a quad X on ArduCopter: motors 1–4 on outputs 1–4 (PWM), CH5 Stabilize/AltHold, CH6 AUTO. Bench-tested, not flown yet. Source and test in `provenance.json` (`quad`). |
 
 Each image is built from committed ArduPilot source in a clean checkout and
 bench-tested on hardware before it is added here. `provenance.json` records
@@ -35,7 +40,8 @@ SHA-256 is pinned in `firmware_updater.FC_BOOTLOADERS` and listed in `SHA256SUMS
 To add or update a board:
 
 1. Build from a clean worktree of the committed source:
-   `./waf configure --board <Board> && ./waf plane`.
+   `./waf configure --board <Board> && ./waf plane` (quad: `--board ASCENDFCQuad`, `./waf copter`).
 2. Bench-test that exact `.apj` on the board.
-3. Copy it to `<Board>/arduplane.apj`, update `<Board>/provenance.json`, and
-   regenerate `SHA256SUMS` (`shasum -a 256 */arduplane.apj */*_bl.bin > SHA256SUMS`).
+3. Copy it to `<Board>/arduplane.apj` (quad: `<Board>/arducopter.apj`), update
+   `<Board>/provenance.json`, and regenerate `SHA256SUMS`
+   (`shasum -a 256 */arduplane.apj */arducopter.apj */*_bl.bin */factory-test.apj > SHA256SUMS`).
