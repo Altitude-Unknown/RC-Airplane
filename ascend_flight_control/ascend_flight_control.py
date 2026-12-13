@@ -45,7 +45,7 @@ from mission_mavlink import (
     upload_mission,
     uses_camera,
 )
-from param_catalog import CATALOG, PROTECTED
+from param_catalog import CATALOG, COPTER_CATALOG, PROTECTED
 from param_protocol import (
     ParamError,
     download_all,
@@ -55,6 +55,7 @@ from param_protocol import (
     write_changes,
 )
 from calibration_view import CalibrationTab
+from quad_view import QuadTab
 from flight_view import FlightTab
 from map_view import MissionMap
 from grid_view import SurveyGridWindow
@@ -134,8 +135,10 @@ class FlightControlApp(tk.Tk):
         self.unit_labels: list[tuple[tk.Widget, str]] = []  # widgets whose text names a unit
         self._target_cache = (None, {})
         metadata, self.metadata_source = load_metadata()
+        self.metadata = {False: (metadata, self.metadata_source)}  # is_copter -> (metadata, source)
+        self.vehicle_copter = False  # which vehicle the settings and pages are set up for
         self.param_store = ParamStore(metadata, self.units)
-        self.setting_labels = {s.name: s.label for g in CATALOG for s in g.settings}
+        self.setting_labels = {s.name: s.label for g in COPTER_CATALOG + CATALOG for s in g.settings}
 
         self.conn_var = tk.StringVar(value="")
         self.baud_var = tk.StringVar(value=BAUD_RATES[0])
@@ -247,6 +250,8 @@ class FlightControlApp(tk.Tk):
         self.notebook.add(self.settings_tab, text="Aircraft Settings")
         self.calibration_tab = CalibrationTab(self.notebook, self)
         self.notebook.add(self.calibration_tab, text="Calibration")
+        self.quad_tab = QuadTab(self.notebook, self, param_actions, self.units)
+        self.notebook.add(self.quad_tab, text="Quad")
         self.all_params_tab = AllParamsTab(self.notebook, self.param_store, param_actions)
         self.notebook.add(self.all_params_tab, text="All Parameters")
         self.configurator = None
@@ -996,7 +1001,8 @@ class FlightControlApp(tk.Tk):
         self.update_mission_name()
         self.apply_home(show_errors=False)
         issues = validate_mission(self.mission)
-        conversion = mission_to_items(self.mission)
+        copter = bool(self.fc_link and self.fc_link.status.is_copter)
+        conversion = mission_to_items(self.mission, copter=copter)
         errors = issues + conversion.errors
         if errors:
             messagebox.showerror(APP_TITLE, "Fix these before uploading:\n\n" + "\n".join(f"- {e}" for e in errors))
@@ -1041,11 +1047,11 @@ class FlightControlApp(tk.Tk):
         if not uses_camera(self.mission):
             return None
         if not self.param_store.loaded or "CAM1_TYPE" not in self.param_store.params:
-            return ("This mission takes photos. Load the settings (Aircraft Settings tab) to check that "
-                    "the camera trigger is set up.")
+            return ("This mission takes photos. Load the settings to check that the camera trigger is set up.")
         if int(self.param_store.value("CAM1_TYPE")) == 0:
             return ("This mission takes photos, but the camera shutter trigger (CAM1_TYPE) is None, so no photos "
-                    "will be taken. Set it in Aircraft Settings → Camera.")
+                    "will be taken. Set it in " + ("All Parameters." if self.vehicle_copter else
+                                                    "Aircraft Settings → Camera."))
         return None
 
     def download_from_fc(self):
@@ -1236,6 +1242,8 @@ class FlightControlApp(tk.Tk):
     def handle_fc_event(self, kind, value):
         if kind == "fc_status":
             st: VehicleStatus = value
+            if st.connected and st.vehicle_type is not None and st.is_copter != self.vehicle_copter:
+                self.set_vehicle(st.is_copter)
             self.fc_status_var.set(st.summary() if st.connected else "Connection lost - no heartbeat")
             self.fc_status_label.configure(fg="#0f7f8f" if st.connected else "#b91c1c")
             heading = st.yaw if st.yaw is not None else st.heading
@@ -1297,6 +1305,23 @@ class FlightControlApp(tk.Tk):
             self.refresh_all(f"Downloaded {len(mission.waypoints)} waypoints from the flight controller")
             if notes:
                 messagebox.showwarning(APP_TITLE, "Some items could not be shown in the editor:\n\n" + "\n".join(f"- {n}" for n in notes))
+
+    def set_vehicle(self, copter: bool):
+        """Set the settings, metadata and tabs up for a quad (ArduCopter) or a plane."""
+        self.vehicle_copter = copter
+        if copter not in self.metadata:
+            self.metadata[copter] = load_metadata("ArduCopter")
+        metadata, self.metadata_source = self.metadata[copter]
+        self.param_store.set_metadata(metadata)
+        if copter:
+            # The airplane settings don't apply; the quad's are on the Quad tab.
+            self.notebook.hide(self.settings_tab)
+        else:
+            self.notebook.add(self.settings_tab)  # shows it again in its old place
+        self.calibration_tab.render()
+        self.quad_tab.update_state()
+        self.status_var.set("Quad (ArduCopter) connected: see the Quad tab." if copter else
+                            "Airplane (ArduPlane) connected.")
 
     def follow_auto_home(self):
         """Until the user sets home, it sits on the first waypoint (and goes away with it)."""

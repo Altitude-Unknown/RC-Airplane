@@ -12,7 +12,7 @@ from pathlib import Path
 os.environ.setdefault("MAVLINK20", "1")
 from pymavlink import mavutil  # noqa: E402
 
-from param_catalog import CATALOG, PROTECTED  # noqa: E402
+from param_catalog import CATALOG, COPTER_CATALOG, PROTECTED  # noqa: E402
 from param_protocol import (  # noqa: E402
     Param,
     ParamError,
@@ -30,15 +30,27 @@ INT8 = mavlink.MAV_PARAM_TYPE_INT8
 INT16 = mavlink.MAV_PARAM_TYPE_INT16
 
 METADATA, METADATA_SOURCE = load_metadata()
+COPTER_METADATA, COPTER_SOURCE = load_metadata("ArduCopter")
 
 
 class CatalogTests(unittest.TestCase):
     def test_metadata_present(self):
         self.assertGreater(len(METADATA), 1000, f"metadata missing ({METADATA_SOURCE})")
 
+    def test_copter_metadata_present(self):
+        self.assertGreater(len(COPTER_METADATA), 1000, f"copter metadata missing ({COPTER_SOURCE})")
+        self.assertIn("MOT_SPIN_ARM", COPTER_METADATA)
+
     def test_every_setting_matches_firmware(self):
+        self.check_catalog(CATALOG, METADATA)
+
+    def test_every_quad_setting_matches_firmware(self):
+        self.check_catalog(COPTER_CATALOG, COPTER_METADATA)
+
+    def check_catalog(self, catalog, metadata):
+        METADATA = metadata
         seen = set()
-        for group in CATALOG:
+        for group in catalog:
             for s in group.settings:
                 with self.subTest(param=s.name):
                     self.assertNotIn(s.name, seen, "listed twice")
@@ -57,7 +69,7 @@ class CatalogTests(unittest.TestCase):
                         self.assertIn(value, s.options or {}, "caution value is not an option")
 
     def test_project_rules_respected(self):
-        names = {s.name for g in CATALOG for s in g.settings}
+        names = {s.name for g in CATALOG + COPTER_CATALOG for s in g.settings}
         self.assertNotIn("RC7_OPTION", names, "CH7 is reserved for Bind-button trim-save")
         self.assertIn("RC7_OPTION", PROTECTED)
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import queue
+import re
 import threading
 import time
 import tkinter as tk
@@ -94,6 +95,79 @@ def draw_plane(canvas: tk.Canvas, pose: int, w: int = 260, h: int = 170):
     canvas.create_text(w / 2, h - 6, text=caption, fill=MUTED, font=(FONT, 10))
 
 
+# Plane wording -> quad wording, used when the connected flight controller runs
+# ArduCopter. Longer phrases first; the last two catch the remaining "plane"s.
+QUAD_PHRASES = [
+    ("Put the plane on a flat surface in the attitude it flies level at: wings level, and "
+     "the nose at its cruise angle. Prop the tail up if it sits nose-high on its wheels.",
+     "Put the quad on a flat, level surface, resting on its landing gear."),
+    ("so FBWA and the automatic modes fly wings-level without the stick",
+     "so Stabilize and the automatic modes hover level instead of drifting"),
+    ("Set the plane level, wheels down, as if sitting on the runway.",
+     "Set the quad level, resting on its landing gear."),
+    ("Roll the plane onto its LEFT wingtip, left wing pointing at the ground.",
+     "Roll the quad onto its LEFT side, its left arms pointing at the ground."),
+    ("Roll the plane onto its RIGHT wingtip, right wing pointing at the ground.",
+     "Roll the quad onto its RIGHT side, its right arms pointing at the ground."),
+    ("Point the nose straight DOWN at the ground.", "Point the front of the quad straight DOWN at the ground."),
+    ("Point the nose straight UP at the sky.", "Point the front of the quad straight UP at the sky."),
+    ("Point the nose up, down, and to every side; roll it onto each wingtip and upside down",
+     "Point the front up, down, and to every side; roll it onto each side and upside down"),
+    ("Stick centers are not changed here. On ASCEND planes they are saved with the "
+     "transmitter's Bind button in MANUAL, which updates the servo trims at the same time. "
+     "CH7 is that Bind button and is left alone.",
+     "Stick centers are not changed here. A Quad model on the transmitter has no trims: the sticks "
+     "center at 1500 µs and the quad levels itself from the Accelerometer and Level calibrations."),
+]
+
+
+def for_quad(text: str) -> str:
+    for old, new in QUAD_PHRASES:
+        text = text.replace(old, new)
+    return re.sub(r"\bPlane\b", "Quad", re.sub(r"\bplane\b", "quad", text))
+
+
+def draw_quad(canvas: tk.Canvas, pose: int, w: int = 260, h: int = 170):
+    """Simple picture of a quad X in an accelerometer-calibration pose."""
+    canvas.delete("all")
+    cx, cy = w / 2, h / 2 - 6
+    canvas.create_line(20, h - 18, w - 20, h - 18, fill="#94a3b8", width=2)
+    side_view = pose in (POSE_NOSEDOWN, POSE_NOSEUP)
+    if side_view:
+        angle = {POSE_NOSEDOWN: 90, POSE_NOSEUP: -90}[pose]
+        caption = "Seen from the side"
+        shapes = [("poly", [(-75, -4), (75, -4), (75, 4), (-75, 4)], "#0f7f8f"),   # arms, edge on
+                  ("poly", [(-22, -12), (22, -12), (22, 4), (-22, 4)], "#0a5f6b"),  # body
+                  ("poly", [(-80, -14), (-60, -14), (-60, -8), (-80, -8)], "#334155"),  # rear motor
+                  ("poly", [(60, -14), (80, -14), (80, -8), (60, -8)], "#334155"),  # front motor
+                  ("poly", [(-14, 4), (-10, 4), (-10, 20), (-14, 20)], "#334155"),  # landing gear
+                  ("poly", [(10, 4), (14, 4), (14, 20), (10, 20)], "#334155"),
+                  ("text", (90, 0), "front")]
+    else:
+        angle = {POSE_LEVEL: 0, POSE_LEFT: -90, POSE_RIGHT: 90, POSE_BACK: 180}[pose]
+        caption = "Seen from behind"
+        shapes = [("poly", [(-80, -4), (80, -4), (80, 4), (-80, 4)], "#0f7f8f"),
+                  ("poly", [(-22, -12), (22, -12), (22, 4), (-22, 4)], "#0a5f6b"),
+                  ("poly", [(-85, -14), (-65, -14), (-65, -8), (-85, -8)], "#334155"),
+                  ("poly", [(65, -14), (85, -14), (85, -8), (65, -8)], "#334155"),
+                  ("poly", [(-14, 4), (-10, 4), (-10, 20), (-14, 20)], "#334155"),
+                  ("poly", [(10, 4), (14, 4), (14, 20), (10, 20)], "#334155"),
+                  ("text", (-75, -26), "L"), ("text", (75, -26), "R")]
+    a = math.radians(angle)
+    ca, sa = math.cos(a), math.sin(a)
+
+    def tr(x, y):
+        return cx + x * ca - y * sa, cy + x * sa + y * ca
+
+    for kind, data, *rest in shapes:
+        if kind == "poly":
+            canvas.create_polygon([v for p in data for v in tr(*p)], fill=rest[0], outline="")
+        else:
+            x, y = tr(*data)
+            canvas.create_text(x, y, text=rest[0], fill=TEXT, font=(FONT, 11, "bold"))
+    canvas.create_text(w / 2, h - 6, text=caption, fill=MUTED, font=(FONT, 10))
+
+
 class CalibrationTab(tk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent, bg=BG)
@@ -116,9 +190,10 @@ class CalibrationTab(tk.Frame):
         header = tk.Frame(self, bg=BG)
         header.pack(fill="x", padx=16, pady=(14, 10))
         tk.Label(header, text="Calibration", bg=BG, fg=TEXT, font=(FONT, 20, "bold")).pack(anchor="w")
-        tk.Label(header, text="Do these in order on a new or rebuilt plane: accelerometer, level, compass, then radio. "
-                              "The plane must be connected and disarmed.",
-                 bg=BG, fg=MUTED, font=(FONT, 12)).pack(anchor="w")
+        self.header_intro = "Do these in order on a new or rebuilt plane: accelerometer, level, compass, then radio. " \
+                            "The plane must be connected and disarmed."
+        self.header_label = tk.Label(header, text=self.header_intro, bg=BG, fg=MUTED, font=(FONT, 12))
+        self.header_label.pack(anchor="w")
 
         main = tk.Frame(self, bg=BG)
         main.pack(fill="both", expand=True, padx=16, pady=(0, 16))
@@ -229,8 +304,8 @@ class CalibrationTab(tk.Frame):
                     else:
                         self.result_lines["accel"] = [
                             ("Calibration failed.", ERROR),
-                            ("The plane may have moved, or a position was wrong. Try again and hold it still "
-                             "in each position until the next one appears.", TEXT)]
+                            (self.t("The plane may have moved, or a position was wrong. Try again and hold it still "
+                                    "in each position until the next one appears."), TEXT)]
                     self.accel_pose = None
                     self.end("ok" if value else "failed")
                 elif kind == "rejected":
@@ -258,11 +333,35 @@ class CalibrationTab(tk.Frame):
 
     # -- page building ------------------------------------------------------------------
 
+    def is_copter(self) -> bool:
+        link = self.app.fc_link
+        return bool(link and link.status.is_copter)
+
+    def t(self, text: str) -> str:
+        """The text in quad wording when a quad is connected."""
+        return for_quad(text) if self.is_copter() else text
+
     def render(self):
         body = self.content.body
         for child in body.winfo_children():
             child.destroy()
         getattr(self, f"page_{self.section}")(body)
+        self.header_label.configure(text=self.t(self.header_intro))
+        if self.is_copter():
+            self._quadify(body)
+
+    def _quadify(self, widget):
+        """Rewrite every label and button on the page in quad wording."""
+        for child in widget.winfo_children():
+            try:
+                text = child.cget("text")
+            except tk.TclError:
+                text = None
+            if isinstance(text, str) and text:
+                new = for_quad(text)
+                if new != text:
+                    child.configure(text=new)
+            self._quadify(child)
 
     def card(self, body, title, intro):
         tk.Label(body, text=title, bg=BG, fg=TEXT, font=(FONT, 17, "bold")).pack(anchor="w", pady=(2, 2))
@@ -298,8 +397,8 @@ class CalibrationTab(tk.Frame):
         link = self.app.fc_link
         if link is None or link.status.armed:
             return
-        if messagebox.askyesno("Restart", "Restart the flight controller now? It reconnects on its own in a few "
-                                          "seconds over USB; keep the plane still while it starts."):
+        if messagebox.askyesno("Restart", self.t("Restart the flight controller now? It reconnects on its own in a few "
+                                                 "seconds over USB; keep the plane still while it starts.")):
             link.reboot()
             self.app.status_var.set("Flight controller restarting…")
 
@@ -323,7 +422,7 @@ class CalibrationTab(tk.Frame):
             pic = tk.Canvas(row, width=260, height=170, bg="#f8fafc", highlightthickness=1,
                             highlightbackground=LINE)
             pic.pack(side="left")
-            draw_plane(pic, self.accel_pose)
+            (draw_quad if self.is_copter() else draw_plane)(pic, self.accel_pose)
             info = tk.Frame(row, bg=PANEL)
             info.pack(side="left", fill="both", expand=True, padx=(16, 0))
             tk.Label(info, text=text, bg=PANEL, fg=TEXT, font=(FONT, 14), justify="left",

@@ -1,27 +1,23 @@
-Trainer model buttons set up for the ASCEND flight controller.
+Quadcopter support for the ASCEND flight controller running ArduCopter.
 
-- **CH5 and CH6 toggle by default.** The Trainer model added to a transmitter
-  with no models, and every model made with **New**, sets **D10** to
-  **Channel 5 — Toggle**, **D7** to **Channel 6 — Toggle**, and **FBWA at CH5
-  low — full surface rates**: the flight-tested ASCEND FC setup. Both buttons
-  start low (FBWA) at power-up. For buddy-box training, set the instructor's
-  D10 back to **Trainer**. A Student radio, or M0 firmware too old for button
-  channels, gets the model without these buttons.
+- **Quad models (RC Configurator).** **New Quad** makes a model of the new
+  **Quadcopter** aircraft type: the flight controller does all the mixing, so
+  trims, subtrim, the aileron-rudder mix and mode-linked rates are off, and
+  the sticks always center at 1500. **D10** toggles CH5 (Stabilize / AltHold)
+  and **D7** toggles CH6 (AUTO), as on the airplane. Saving a Quad model needs
+  the transmitter M0 firmware from this release.
+- **Transmitter firmware.** The M0 recognizes Quad models: trim buttons do
+  nothing and stored subtrim is ignored. Airplane models are unchanged.
+- **Quad tab (ASCEND Flight Control).** When a quad connects, the app switches
+  to quad mode by itself: Copter settings, a Calibration tab worded for a
+  quad, and a new **Quad** tab with a motor order diagram and props-off motor
+  test, guided ESC calibration, motor spin setup, and Quad Settings (flight
+  modes, return home, speeds, limits, failsafes, geofence, arming). Airplane
+  Aircraft Settings is hidden while a quad is connected.
+- **Quad missions.** Uploads to a quad use ground speed, hold time at
+  waypoints, and a straight-up takeoff.
 
-The firmware is unchanged from 2026.12.11.4.
-
-Recent changes, now in all three apps where they apply:
-
-- **Role after flashing.** Flashing a transmitter's ESP32 keeps a Student a
-  Student; any other board becomes Instructor (Master), so a freshly flashed
-  transmitter no longer sticks in Config Mode.
-- **Trainer model.** Connecting to a transmitter with no models adds a
-  "Trainer" model: random bind code, 40% expo on aileron, elevator and rudder,
-  and a 30% aileron rate.
-- **No throttle rates or expo.** Throttle is always full-range and linear.
-- **Board Test:** the transmitter's radio is checked before Bluetooth and the
-  app waits for the right mode instead of failing; the flight controller has a
-  lamp test plus a separate check that each LED shows its sensor's status.
+The quad flight controller firmware is not part of this release yet.
 
 ASCEND Flight Control is a **beta**: back up your settings (**Aircraft
 Settings → Save Backup…**) before changing anything.

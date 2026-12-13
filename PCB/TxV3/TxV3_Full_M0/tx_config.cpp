@@ -189,6 +189,14 @@ int16_t channelToUs(float x, int ch, const txcf_model_v1_t &m, bool highRates) {
 
 void controlsToUs(float rud, float ail, float ele, float thr,
                   const txcf_model_v1_t &m, bool highRates, uint16_t out[4]) {
+  if (txcfIsQuad(m)) {
+    // Quad: straight channels, no aileron-to-rudder mix and no subtrim.
+    txcf_model_v1_t q = m;
+    for (int ch = 0; ch < 4; ++ch) q.subtrim_us[ch] = 0;
+    float axes[4] = {rud, ail, ele, thr};
+    for (int ch = 0; ch < 4; ++ch) out[ch] = channelToUs(axes[ch], ch, q, highRates);
+    return;
+  }
   if (m.reserved[1] & 1) {
     float source = (m.reserved[0] & 2) ? -ail : ail;
     int amount = constrain((int)(int8_t)m.reserved[2], -100, 100);
@@ -224,7 +232,7 @@ void controlsToUs(float rud, float ail, float ele, float thr,
 void controlsToUsForMode(float rud, float ail, float ele, float thr,
                         const txcf_model_v1_t &m, bool highRates,
                         bool fullSurfaceRates, uint16_t out[4]) {
-  if (!fullSurfaceRates) {
+  if (!fullSurfaceRates || txcfIsQuad(m)) {  // quads never use mode-linked rates
     controlsToUs(rud, ail, ele, thr, m, highRates, out);
     return;
   }

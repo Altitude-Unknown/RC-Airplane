@@ -1,2 +1,2 @@
 """ASCEND Board Test app."""
-VERSION = "2026.12.11.5"
+VERSION = "2026.12.12.1"

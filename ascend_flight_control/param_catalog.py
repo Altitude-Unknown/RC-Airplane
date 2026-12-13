@@ -3,7 +3,8 @@
 The curated Aircraft Settings shown to students, grouped in plain English.
 
 Names, ranges and option values must exist in param_metadata/ArduPlane.json
-(test_params.py checks this), so the editor always matches the firmware.
+(CATALOG) or param_metadata/ArduCopter.json (COPTER_CATALOG); test_params.py
+checks this, so the editor always matches the firmware.
 """
 
 from __future__ import annotations
@@ -206,15 +207,135 @@ CATALOG: list[Group] = [
     ),
 ]
 
+# --------------------------------------------------------------------------
+# Quad (ArduCopter). Names, ranges and options must exist in
+# param_metadata/ArduCopter.json (test_params.py checks this).
+# --------------------------------------------------------------------------
+
+COPTER_MODES = {
+    0: "Stabilize - levels when sticks are centered (recommended for learning)",
+    2: "AltHold - Stabilize that also holds height",
+    5: "Loiter - holds position and height (needs GPS)",
+    16: "PosHold - like Loiter, stops faster (needs GPS)",
+    3: "Auto - flies the uploaded mission",
+    6: "RTL - returns home and lands",
+    9: "Land - lands where it is",
+    1: "Acro - rate control for aerobatics",
+    15: "AutoTune - tunes the gains while hovering",
+}
+
+COPTER_CATALOG: list[Group] = [
+    Group(
+        "Flight Modes",
+        "What the transmitter's buttons do. D10 (CH5) picks between two modes; D7 (CH6) is an extra switch.",
+        [
+            Setting("FLTMODE1", "Mode button off (CH5 low)",
+                    "Flight mode when CH5 is low. The transmitter starts with CH5 low.", options=COPTER_MODES),
+            Setting("FLTMODE6", "Mode button on (CH5 high)",
+                    "Flight mode when CH5 is high.", options=COPTER_MODES),
+            Setting("RC6_OPTION", "CH6 switch",
+                    "What CH6 (the D7 button) does when it is turned on. Off returns to the CH5 mode.",
+                    options={0: "Nothing", 16: "Auto - fly the mission", 4: "RTL - return home",
+                             18: "Land", 17: "AutoTune", 11: "Turn geofence on", 9: "Trigger camera"}),
+        ],
+    ),
+    Group(
+        "Return Home",
+        "How the quad comes back in RTL, from a switch or a failsafe. It climbs, flies home, then lands.",
+        [
+            Setting("RTL_ALT_M", "Return altitude",
+                    "Height above home the quad climbs to before flying back. Pick a height above trees and buildings.",
+                    min=2, max=120),
+            Setting("RTL_ALT_FINAL_M", "Final altitude",
+                    "Height it hovers at above home at the end. 0 lands.", min=0, max=10),
+            Setting("RTL_LOIT_TIME", "Hover time above home", "How long it hovers above home before descending.",
+                    scale=0.001, unit="s", min=0, max=60),
+            Setting("RTL_SPEED_MS", "Return speed",
+                    "Speed flying home. 0 uses the waypoint speed below.", min=0, max=15),
+        ],
+    ),
+    Group(
+        "Speeds",
+        "How fast the quad flies in automatic modes, and how fast the throttle stick climbs and descends in AltHold.",
+        [
+            Setting("WP_SPD", "Waypoint speed", "Horizontal speed between mission waypoints.", min=1, max=15),
+            Setting("WP_SPD_UP", "Climb speed", "Climb speed in automatic modes.", min=0.5, max=5),
+            Setting("WP_SPD_DN", "Descent speed", "Descent speed in automatic modes.", min=0.5, max=3),
+            Setting("WP_RADIUS_M", "Waypoint reached distance",
+                    "How close the quad must get before a waypoint counts as reached."),
+            Setting("LAND_SPD_MS", "Final landing speed", "Descent speed for the last few meters of a landing.",
+                    min=0.3, max=1.5),
+            Setting("PILOT_SPD_UP", "Stick climb speed", "Fastest climb with full throttle stick in AltHold and Loiter."),
+            Setting("PILOT_SPD_DN", "Stick descent speed",
+                    "Fastest descent with the throttle stick down in AltHold and Loiter. 0 uses the climb speed."),
+        ],
+    ),
+    Group(
+        "Flight Limits",
+        "How far the quad may tilt and how fast it turns on the yaw stick.",
+        [
+            Setting("ATC_ANGLE_MAX", "Maximum tilt", "Steepest lean in any mode. Lower is gentler and slower.",
+                    min=15, max=45),
+            Setting("PILOT_Y_RATE", "Yaw rate", "How fast full yaw stick turns the quad.", min=30, max=360),
+        ],
+    ),
+    Group(
+        "Failsafes",
+        "What the quad does if it loses the radio link or crashes. Test the radio failsafe with props off.",
+        [
+            Setting("FS_THR_ENABLE", "Radio-loss failsafe",
+                    "What happens when the receiver stops sending (the ASCEND receiver stops when the link drops). "
+                    "RTL needs a GPS fix; without one it lands.",
+                    options={1: "Return home (RTL)", 3: "Land", 0: "Off"},
+                    caution="The quad will not react to losing the radio link.", caution_values=(0,)),
+            Setting("FS_GCS_ENABLE", "Telemetry-loss failsafe",
+                    "Treats losing the ground station link as a failsafe. Only for flights that always use telemetry.",
+                    options={0: "Off", 1: "Return home (RTL)", 5: "Land"},
+                    caution="The quad reacts whenever telemetry drops out, even with a good radio link.",
+                    caution_values=(1, 5)),
+            Setting("FS_CRASH_CHECK", "Crash check",
+                    "Disarms the motors if the quad has crashed (tilted over and not moving). Leave this on.",
+                    options=ON_OFF, caution="After a crash the motors keep trying to spin.", caution_values=(0,)),
+        ],
+    ),
+    Group(
+        "Geofence",
+        "An invisible boundary. If the quad crosses it, the autopilot brings it back or lands it.",
+        [
+            Setting("FENCE_ENABLE", "Geofence", "Turns the boundary on. Set the radius and ceiling first.",
+                    options=ON_OFF),
+            Setting("FENCE_ACTION", "When the fence is crossed", "What the autopilot does on a breach.",
+                    options={1: "Return home, or land", 2: "Land", 0: "Warn only"}),
+            Setting("FENCE_RADIUS", "Fence radius", "Distance from home the quad may fly.", min=30, max=2000),
+            Setting("FENCE_ALT_MAX", "Fence ceiling",
+                    "Highest altitude above home allowed. In the US, Part 107 limits flights to 400 ft (122 m).",
+                    min=10, max=122),
+            Setting("FENCE_TYPE", "Fence shape", "Which limits are active (shown as a sum of the selected boxes)."),
+        ],
+    ),
+    Group(
+        "Arming",
+        "Arm with throttle down and yaw right; disarm with throttle down and yaw left.",
+        [
+            Setting("ARMING_RUDDER", "Arm with the yaw stick",
+                    "Arm by holding full right yaw with throttle down.",
+                    options={0: "Off", 1: "Arm only", 2: "Arm and disarm"}),
+            Setting("DISARM_DELAY", "Auto-disarm after landing",
+                    "Seconds after landing before the motors disarm on their own. 0 never disarms.", min=0, max=30),
+        ],
+    ),
+]
+
+
 # Parameters that project rules reserve. The full list asks before changing them.
 PROTECTED = {
     "RC7_OPTION": "CH7 is the Bind-button trim-save on every ASCEND transmitter (RC7_OPTION 155). "
                   "Do not give CH7 another function.",
-    "ARMING_SKIPCHK": "Skipping arming checks can let the plane arm without GPS, calibration or radio. "
+    "ARMING_SKIPCHK": "Skipping arming checks can let the aircraft arm without GPS, calibration or radio. "
                       "Leave this at 0 on the standard setup.",
     "FLTMODE_CH": "CH5 is the mode channel on every ASCEND transmitter.",
 }
 
 
-def curated_names() -> list[str]:
-    return [s.name for g in CATALOG for s in g.settings]
+def curated_names(catalog: list[Group] | None = None) -> list[str]:
+    return [s.name for g in (CATALOG if catalog is None else catalog) for s in g.settings]

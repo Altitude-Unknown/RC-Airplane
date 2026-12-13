@@ -26,6 +26,10 @@ mavlink = mavutil.mavlink
 GCS_SYSTEM_ID = 255
 GCS_COMPONENT_ID = mavlink.MAV_COMP_ID_MISSIONPLANNER
 HEARTBEAT_LOST_S = 3.0
+# Heartbeat vehicle types that run ArduCopter (the ASCEND quad and its relatives).
+COPTER_TYPES = {mavlink.MAV_TYPE_QUADROTOR, mavlink.MAV_TYPE_HEXAROTOR, mavlink.MAV_TYPE_OCTOROTOR,
+                mavlink.MAV_TYPE_TRICOPTER, mavlink.MAV_TYPE_COAXIAL, mavlink.MAV_TYPE_HELICOPTER,
+                mavlink.MAV_TYPE_DODECAROTOR, mavlink.MAV_TYPE_DECAROTOR}
 MISSION_TYPES = {"MISSION_REQUEST_INT", "MISSION_REQUEST", "MISSION_ACK", "MISSION_COUNT", "MISSION_ITEM_INT"}
 
 
@@ -36,6 +40,7 @@ class VehicleStatus:
     system_id: int = 0
     armed: bool = False
     mode: str = "?"
+    vehicle_type: int | None = None  # MAV_TYPE from the heartbeat
     gps_fix: int = 0
     satellites: int = 0
     battery_v: float | None = None
@@ -60,6 +65,10 @@ class VehicleStatus:
     home_lon: float | None = None
     armed_since: float | None = None  # monotonic time the vehicle armed
     log: list[tuple[float, int, str]] = field(default_factory=list)  # (wall time, severity, text)
+
+    @property
+    def is_copter(self) -> bool:
+        return self.vehicle_type in COPTER_TYPES
 
     def summary(self) -> str:
         if not self.connected:
@@ -268,6 +277,7 @@ class FcLink:
             elif not armed:
                 s.armed_since = None
             s.armed = armed
+            s.vehicle_type = msg.type
             s.mode = mavutil.mode_string_v10(msg)
             changed = True
         elif kind == "GPS_RAW_INT":

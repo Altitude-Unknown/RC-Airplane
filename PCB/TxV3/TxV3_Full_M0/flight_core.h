@@ -427,7 +427,7 @@ static void processConfigLine(const String &line) {
     Serial.print(BindTrimSave::PULSE_MS);
     Serial.print(",\"storage\":\"");
     Serial.print(TXCF::storageName());
-    Serial.print("\",\"proto\":\"1.1\",\"role\":\"TX\",\"button_channels\":true,\"mode_rates\":true,\"buzzer_test\":true,\"board_test\":1,\"radio_role\":\"");
+    Serial.print("\",\"proto\":\"1.1\",\"role\":\"TX\",\"button_channels\":true,\"mode_rates\":true,\"quad_models\":true,\"buzzer_test\":true,\"board_test\":1,\"radio_role\":\"");
 #ifdef TXV3_BUDDY_BUILD
     Serial.print(txv3BuddyIsStudent() ? "STUDENT" : (txv3Role == TXV3_MASTER ? "MASTER" : "UNCONFIGURED"));
 #else
@@ -580,6 +580,7 @@ void stepTrim(uint8_t ch, int8_t dir) {
   // ch is the channel number: 0 rudder, 1 aileron, 2 elevator.
   // dir is -1 or +1 depending on which trim button was pressed.
   if (ch > 2) return; // No throttle trim.
+  if (gModelLoaded && txcfIsQuad(gModel)) return; // Quads level in the FC, not with Tx trim.
   int16_t before = gModelLoaded ? gModel.subtrim_us[ch] : runtimeTrimUs[ch];
   int16_t after = constrain((int16_t)(before + dir * TRIM_STEP_US), TRIM_MIN_US, TRIM_MAX_US);
   if (after == before) return;

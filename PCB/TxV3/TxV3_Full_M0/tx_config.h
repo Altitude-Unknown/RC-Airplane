@@ -42,7 +42,8 @@ typedef struct __attribute__((packed)) {
     // reserved[0] bits: bit0..bit3 => channel reverse flags (1 = reversed)
     // reserved[1] bit0: aileron-to-rudder mix enabled
     // reserved[2]: signed aileron-to-rudder mix percentage (-100..100)
-    // reserved[3]: aircraft type: 0=conventional, 1=V-tail, 2=elevons
+    // reserved[3]: aircraft type: 0=conventional, 1=V-tail, 2=elevons, 3=quad
+    //   (quad: no mixing, no Tx trim, no mode-linked rates; the FC levels it)
     // reserved[4] bit0: reverse V-tail rudder input before surface mixing
     // reserved[5]: D10 bits0..1 (0=trainer,1=momentary,2=toggle);
     // D7 bits2..3 (0=disabled,1=momentary,2=toggle);
@@ -50,6 +51,12 @@ typedef struct __attribute__((packed)) {
     uint8_t  reserved[6];
   uint16_t crc16;           // CCITT over first 58 bytes
 } txcf_model_v1_t;
+
+#define TXCF_TYPE_QUAD 3
+
+// Quad models fly with centered sticks at exactly 1500 us: the flight
+// controller's accelerometer calibration sets level, so Tx trims are ignored.
+inline bool txcfIsQuad(const txcf_model_v1_t &m) { return m.reserved[3] == TXCF_TYPE_QUAD; }
 
 namespace TXCF {
 
