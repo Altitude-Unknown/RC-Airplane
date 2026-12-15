@@ -11,6 +11,7 @@ import time
 TX_M0_USB_IDS = {(0x1209, 0xA5C0), (0x03EB, 0x2402)}
 RX_USB_IDS = {(0x1209, 0xA5C1), (0x239A, 0x800B)}
 ARDUPILOT_USB_IDS = {(0x1209, 0x5740), (0x1209, 0x5741)}
+YELLOWSTONE_USB_IDS = {(0x1209, 0xA5C2), (0x03EB, 0x2404)}
 ESPRESSIF_VID = 0x303A
 
 TX_BLE_NAME = "Altitude RC Tx"
@@ -46,8 +47,26 @@ def fc_ports(all_ports=None):
     return [p for p in (all_ports or ports()) if _ids(p) in ARDUPILOT_USB_IDS]
 
 
+def yellowstone_ports(all_ports=None):
+    return [p for p in (all_ports or ports()) if _ids(p) in YELLOWSTONE_USB_IDS]
+
+
+def yellowstone_reference_serial() -> str:
+    """USB serial of the YELLOWSTONE kept on the bench as the reference ground station."""
+    from .core import data_dir
+    try:
+        return (data_dir() / "yellowstone_reference.txt").read_text().strip()
+    except OSError:
+        return ""
+
+
+def save_yellowstone_reference(serial_number: str):
+    from .core import data_dir
+    (data_dir() / "yellowstone_reference.txt").write_text((serial_number or "").strip() + "\n")
+
+
 def detect_board(all_ports=None):
-    """Best guess of the board on USB: 'fc', 'tx', 'rx' or None.
+    """Best guess of the board on USB: 'fc', 'tx', 'rx', 'yellowstone' or None.
 
     The flight controller has its own receiver, so a receiver port next to an
     ArduPilot port is the FC's. A receiver port alone is ambiguous on Rev.2
@@ -60,6 +79,10 @@ def detect_board(all_ports=None):
         return "tx"
     if rx_ports(all_ports):
         return "rx"
+    reference = yellowstone_reference_serial()
+    if any((p.serial_number or "") != reference or not reference for p in yellowstone_ports(all_ports)):
+        # The reference ground station stays plugged in; only another board starts a test.
+        return "yellowstone"
     return None
 
 
