@@ -137,7 +137,8 @@ def probe(port) -> tuple[str, dict]:
     dev = None
     try:
         dev = devices.LineDevice(port.device)
-        reply = dev.command("INFO", ("INFO", "STATUS,UNKNOWN_COMMAND"), timeout=2.0)
+        # Airborne is busy for ~3 s while it transmits (SF12), so allow time.
+        reply = dev.command("INFO", ("INFO", "STATUS,UNKNOWN_COMMAND"), timeout=6.0)
         if reply and reply.startswith("INFO"):
             info = devices.fields(reply)
             return ("airborne" if info.get("role") == "airborne" else "ground"), info
@@ -173,7 +174,7 @@ class Bench:
                 dev.close()
         self.uut = self.ref = None
 
-    def cmd(self, line, prefixes, timeout=2.0) -> dict:
+    def cmd(self, line, prefixes, timeout=6.0) -> dict:
         try:
             return devices.fields(self.uut.command(line, prefixes, timeout=timeout)) if self.uut else {}
         except Exception:
@@ -306,7 +307,7 @@ def _run(ui: Ui, bench: Bench):
 
 def run_selftest(ui: Ui, bench: Bench) -> dict:
     while True:
-        st = bench.cmd("SELFTEST", "SELFTEST", timeout=10)
+        st = bench.cmd("SELFTEST", "SELFTEST", timeout=15)
         if not st:
             return {}
         results = evaluate_selftest(st)
@@ -407,7 +408,7 @@ def run_gps_fix(ui: Ui, bench: Bench):
     start = time.monotonic()
     sats = 0
     while True:
-        g = bench.cmd("GPS", "GPS", timeout=3)
+        g = bench.cmd("GPS", "GPS")
         fix, sats = _int(g.get("fix")), _int(g.get("sats"))
         ui.live("text", f"fix type {fix}, {sats} satellites, {int(time.monotonic() - start)} s")
         if fix >= 3:
