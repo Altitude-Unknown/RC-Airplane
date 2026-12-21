@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from board_test import core, devices, fc_board, rx_board, tx_board
+from board_test import core, devices, fc_board, rx_board, tx_board, yellowstone_board
 from board_test.channels import ChannelTracker
 from board_test.core import FAIL, PASS, SKIP, WARN, Check, Ui
 
@@ -636,6 +636,180 @@ class FcPieceTests(unittest.TestCase):
         self.assertTrue(fc_board._is_test_pattern(pattern))
         pattern["chan3_raw"] = 1000
         self.assertFalse(fc_board._is_test_pattern(pattern))
+
+
+class FakeYsAirborne:
+    """A YELLOWSTONE under test running the airborne firmware with the board-test commands."""
+
+    def __init__(self, ground=None, card=True, baro="OK", pa=84512, clock="crystal", new=False, flight=0):
+        self.ground, self.card, self.baro, self.pa, self.clock = ground, card, baro, pa, clock
+        self.new, self.flight = new, flight
+        self.pings = 0
+
+    def respond(self, line):
+        if line == "INFO":
+            if self.new:
+                return (f"INFO role=airborne fw=airborne-2026.12.20 clock={self.clock} board_test "
+                        f"flight={self.flight} fp=0a1b2c3d")
+            return f"INFO role=airborne fw=airborne-2026.12.15 clock={self.clock} board_test"
+        if line == "STATUS":
+            return f"STATUS tx=3 pings={self.pings} lastping=1 pingrssi=-31 cutdowns=0 gps=OK running=1"
+        if line == "GPS":
+            return "GPS gps=OK fix=3 sats=9"
+        if line == "SELFTEST":
+            sd = "OK" if self.card else "NOCARD"
+            return (f"SELFTEST gps=OK fix=0 sats=4 baro={self.baro} addr=0x76 pa={self.pa} tc=2250 "
+                    f"lora=OK sd={sd} clock={self.clock}")
+        if line == "SEND":
+            if self.ground and self.new and self.flight != 0:
+                # Paired with another flight: the reference reports it as foreign.
+                self.ground.out.append(f"STATUS,FOREIGN_PACKET,{self.flight},rssi,-35,pa,{self.pa + 20},tx,7\n")
+            elif self.ground:
+                row = ["45.6"] * (28 if self.new else 24)
+                row[9], row[16], row[17] = str(self.pa + 20), "-35", "7"
+                self.ground.out.append(",".join(row) + "\n")
+            return "SEND,OK"
+        return None
+
+
+class FakeYsGround:
+    def __init__(self, uut=None, old=False, new=False):
+        self.uut, self.old, self.new = uut, old, new
+        self.serial = None
+
+    def respond(self, line):
+        if line == "INFO":
+            if self.new:
+                return "INFO role=ground fw=ground-2026.12.20 clock=crystal lora=OK flight=0 fp=0a1b2c3d"
+            return "STATUS,UNKNOWN_COMMAND,INFO" if self.old else "INFO role=ground fw=ground-2026.12.15 clock=crystal"
+        if line == "CMD,PING" and not self.old:
+            self.uut.pings += 2
+            return "STATUS,PING_SENT,1234,sent,4,timeouts,0"
+        return None
+
+
+class YellowstoneTests(unittest.TestCase):
+    def port(self, device, serial):
+        return SimpleNamespace(device=device, serial_number=serial, vid=0x1209, pid=0xA5C2, product="",
+                               description="", manufacturer="")
+
+    def run_ys(self, uut, ground, answers=None, reference="REF0000000000001", ports=None):
+        ui = Ui(yellowstone_board.make_checks())
+        fakes = {"/dev/uut": FakeSerial(uut.respond), "/dev/ref": FakeSerial(ground.respond)}
+        if isinstance(uut, FakeYsAirborne):
+            uut.ground = fakes["/dev/ref"]
+        if isinstance(ground, FakeYsGround):
+            ground.uut = uut
+        ports = ports or [self.port("/dev/ref", "REF0000000000001"), self.port("/dev/uut", "UUT00000FF11312F")]
+        saved = []
+        with mock.patch.object(devices, "yellowstone_ports", return_value=ports), \
+                mock.patch.object(devices, "yellowstone_reference_serial", return_value=reference), \
+                mock.patch.object(devices, "save_yellowstone_reference", side_effect=saved.append), \
+                mock.patch.object(devices, "samba_version", return_value=None), \
+                mock.patch.object(devices.LineDevice, "__init__",
+                                  lambda self, dev, baud=115200, serial_factory=None: setattr(self, "ser", fakes[dev])):
+            answer_prompts(ui, answers or {}, stop_after=30)
+            done = threading.Event()
+
+            def work():
+                try:
+                    yellowstone_board.run_safely(ui)
+                finally:
+                    ui.skip_pending("not reached")
+                    ui.stop()
+                    done.set()
+            threading.Thread(target=work, daemon=True).start()
+            self.assertTrue(done.wait(30), "the YELLOWSTONE test did not finish")
+        return {c.id: c for c in ui.results()}, saved
+
+    def test_good_board_passes_everything(self):
+        uut = FakeYsAirborne()
+        r, _ = self.run_ys(uut, FakeYsGround())
+        for cid, c in r.items():
+            self.assertEqual(c.status, PASS, (cid, c.detail))
+        self.assertIn("-35 dBm", r["lora_tx"].detail)
+
+    def test_first_run_learns_the_reference(self):
+        r, saved = self.run_ys(FakeYsAirborne(), FakeYsGround(), reference="")
+        self.assertEqual(saved, ["REF0000000000001"])
+        self.assertEqual(r["lora_rx"].status, PASS)
+
+    def test_no_reference_skips_radio_checks(self):
+        r, _ = self.run_ys(FakeYsAirborne(), FakeYsGround(), ports=[self.port("/dev/uut", "UUT00000FF11312F")])
+        self.assertEqual(r["sd"].status, PASS)
+        self.assertEqual(r["lora_tx"].status, SKIP)
+        self.assertEqual(r["lora_rx"].status, SKIP)
+
+    def test_new_firmware_passes_everything(self):
+        r, _ = self.run_ys(FakeYsAirborne(new=True), FakeYsGround(new=True))
+        for cid, c in r.items():
+            self.assertEqual(c.status, PASS, (cid, c.detail))
+
+    def test_board_paired_to_another_flight_still_passes_radio(self):
+        r, _ = self.run_ys(FakeYsAirborne(new=True, flight=42), FakeYsGround(new=True))
+        self.assertEqual(r["lora_tx"].status, PASS, r["lora_tx"].detail)
+        self.assertEqual(r["lora_rx"].status, PASS, r["lora_rx"].detail)
+
+    def test_mixed_radio_settings_skip_radio_checks(self):
+        r, _ = self.run_ys(FakeYsAirborne(new=True), FakeYsGround())
+        self.assertEqual(r["lora_tx"].status, SKIP)
+        self.assertIn("reference", r["lora_tx"].detail)
+        r, _ = self.run_ys(FakeYsAirborne(), FakeYsGround(new=True))
+        self.assertEqual(r["lora_rx"].status, SKIP)
+        self.assertIn("board under test", r["lora_rx"].detail)
+
+    def test_old_reference_cannot_ping(self):
+        r, _ = self.run_ys(FakeYsAirborne(), FakeYsGround(old=True))
+        self.assertEqual(r["lora_tx"].status, PASS)
+        self.assertEqual(r["lora_rx"].status, SKIP)
+
+    def test_missing_card_offers_retry(self):
+        uut = FakeYsAirborne(card=False)
+
+        def insert():
+            uut.card = True
+            return "Retry"
+        r, _ = self.run_ys(uut, FakeYsGround(), {"SD card": insert})
+        self.assertEqual(r["sd"].status, PASS)
+
+    def test_ground_firmware_on_the_board_under_test(self):
+        r, _ = self.run_ys(FakeYsGround(), FakeYsGround())
+        self.assertEqual(r["usb"].status, PASS)
+        self.assertEqual(r["firmware"].status, FAIL)
+        self.assertEqual(r["gps"].status, SKIP)
+
+    def test_crystalless_build_warns(self):
+        r, _ = self.run_ys(FakeYsAirborne(clock="crystalless"), FakeYsGround())
+        self.assertEqual(r["crystal"].status, WARN)
+
+    def test_selftest_evaluation(self):
+        bad = yellowstone_board.evaluate_selftest(
+            {"gps": "NONE", "baro": "OK", "pa": "2000", "tc": "2200", "lora": "FAIL", "sd": "READ"})
+        self.assertEqual(bad["gps"][0], FAIL)
+        self.assertEqual(bad["baro"][0], FAIL)
+        self.assertEqual(bad["lora_chip"][0], FAIL)
+        self.assertIn("read-back", bad["sd"][1])
+        self.assertEqual(yellowstone_board.evaluate_selftest({"baro": "NONE"})["baro"][0], FAIL)
+
+    def test_ground_row_parsing(self):
+        row = ["0"] * 24
+        row[9], row[16], row[17] = "84512", "-40", "12"
+        self.assertEqual(yellowstone_board.parse_ground_row(",".join(row)),
+                         {"pressure_pa": 84512, "rssi": -40, "packet": 12})
+        self.assertIsNone(yellowstone_board.parse_ground_row("lat,lon," + "x," * 22))
+        self.assertIsNone(yellowstone_board.parse_ground_row("STATUS,PING_SENT,1,sent,4,timeouts,0"))
+        row28 = row + ["9", "17", "42", "0"]
+        self.assertEqual(yellowstone_board.parse_ground_row(",".join(row28))["pressure_pa"], 84512)
+        self.assertEqual(yellowstone_board.parse_ground_row("STATUS,FOREIGN_PACKET,42,rssi,-50,pa,84000,tx,9"),
+                         {"pressure_pa": 84000, "rssi": -50, "packet": 9})
+
+    def test_detect_skips_the_reference(self):
+        ref, uut = self.port("/dev/ref", "REF1"), self.port("/dev/uut", "UUT1")
+        with mock.patch.object(devices, "yellowstone_reference_serial", return_value="REF1"):
+            self.assertIsNone(devices.detect_board([ref]))
+            self.assertEqual(devices.detect_board([ref, uut]), "yellowstone")
+        with mock.patch.object(devices, "yellowstone_reference_serial", return_value=""):
+            self.assertEqual(devices.detect_board([ref]), "yellowstone")
 
 
 if __name__ == "__main__":

@@ -12,14 +12,14 @@ import traceback
 from tkinter import filedialog, ttk
 
 from . import devices
-from . import fc_board, rx_board, tx_board
+from . import fc_board, rx_board, tx_board, yellowstone_board
 from .core import FAIL, PASS, PENDING, RUNNING, SKIP, WARN, Stopped, Ui, log_run, overall, read_history, \
     report_text
 
 APP_TITLE = "ASCEND Board Test"
 
-BOARDS = [tx_board, rx_board, fc_board]
-COMING = ["YELLOWSTONE", "ASCEND Logger", "Telemetry PCB", "Cutdown", "SHERPA"]
+BOARDS = [tx_board, rx_board, fc_board, yellowstone_board]
+COMING = ["ASCEND Logger", "Telemetry PCB", "Cutdown", "SHERPA"]
 
 COLORS = {PASS: "#1f8f3a", FAIL: "#c62828", WARN: "#b26a00", SKIP: "#757575", PENDING: "#9e9e9e",
           RUNNING: "#1565c0"}
