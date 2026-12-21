@@ -641,12 +641,16 @@ class FcPieceTests(unittest.TestCase):
 class FakeYsAirborne:
     """A YELLOWSTONE under test running the airborne firmware with the board-test commands."""
 
-    def __init__(self, ground=None, card=True, baro="OK", pa=84512, clock="crystal"):
+    def __init__(self, ground=None, card=True, baro="OK", pa=84512, clock="crystal", new=False, flight=0):
         self.ground, self.card, self.baro, self.pa, self.clock = ground, card, baro, pa, clock
+        self.new, self.flight = new, flight
         self.pings = 0
 
     def respond(self, line):
         if line == "INFO":
+            if self.new:
+                return (f"INFO role=airborne fw=airborne-2026.12.20 clock={self.clock} board_test "
+                        f"flight={self.flight} fp=0a1b2c3d")
             return f"INFO role=airborne fw=airborne-2026.12.15 clock={self.clock} board_test"
         if line == "STATUS":
             return f"STATUS tx=3 pings={self.pings} lastping=1 pingrssi=-31 cutdowns=0 gps=OK running=1"
@@ -657,8 +661,11 @@ class FakeYsAirborne:
             return (f"SELFTEST gps=OK fix=0 sats=4 baro={self.baro} addr=0x76 pa={self.pa} tc=2250 "
                     f"lora=OK sd={sd} clock={self.clock}")
         if line == "SEND":
-            if self.ground:
-                row = ["45.6"] * 24
+            if self.ground and self.new and self.flight != 0:
+                # Paired with another flight: the reference reports it as foreign.
+                self.ground.out.append(f"STATUS,FOREIGN_PACKET,{self.flight},rssi,-35,pa,{self.pa + 20},tx,7\n")
+            elif self.ground:
+                row = ["45.6"] * (28 if self.new else 24)
                 row[9], row[16], row[17] = str(self.pa + 20), "-35", "7"
                 self.ground.out.append(",".join(row) + "\n")
             return "SEND,OK"
@@ -666,12 +673,14 @@ class FakeYsAirborne:
 
 
 class FakeYsGround:
-    def __init__(self, uut=None, old=False):
-        self.uut, self.old = uut, old
+    def __init__(self, uut=None, old=False, new=False):
+        self.uut, self.old, self.new = uut, old, new
         self.serial = None
 
     def respond(self, line):
         if line == "INFO":
+            if self.new:
+                return "INFO role=ground fw=ground-2026.12.20 clock=crystal lora=OK flight=0 fp=0a1b2c3d"
             return "STATUS,UNKNOWN_COMMAND,INFO" if self.old else "INFO role=ground fw=ground-2026.12.15 clock=crystal"
         if line == "CMD,PING" and not self.old:
             self.uut.pings += 2
@@ -731,6 +740,24 @@ class YellowstoneTests(unittest.TestCase):
         self.assertEqual(r["lora_tx"].status, SKIP)
         self.assertEqual(r["lora_rx"].status, SKIP)
 
+    def test_new_firmware_passes_everything(self):
+        r, _ = self.run_ys(FakeYsAirborne(new=True), FakeYsGround(new=True))
+        for cid, c in r.items():
+            self.assertEqual(c.status, PASS, (cid, c.detail))
+
+    def test_board_paired_to_another_flight_still_passes_radio(self):
+        r, _ = self.run_ys(FakeYsAirborne(new=True, flight=42), FakeYsGround(new=True))
+        self.assertEqual(r["lora_tx"].status, PASS, r["lora_tx"].detail)
+        self.assertEqual(r["lora_rx"].status, PASS, r["lora_rx"].detail)
+
+    def test_mixed_radio_settings_skip_radio_checks(self):
+        r, _ = self.run_ys(FakeYsAirborne(new=True), FakeYsGround())
+        self.assertEqual(r["lora_tx"].status, SKIP)
+        self.assertIn("reference", r["lora_tx"].detail)
+        r, _ = self.run_ys(FakeYsAirborne(), FakeYsGround(new=True))
+        self.assertEqual(r["lora_rx"].status, SKIP)
+        self.assertIn("board under test", r["lora_rx"].detail)
+
     def test_old_reference_cannot_ping(self):
         r, _ = self.run_ys(FakeYsAirborne(), FakeYsGround(old=True))
         self.assertEqual(r["lora_tx"].status, PASS)
@@ -771,6 +798,10 @@ class YellowstoneTests(unittest.TestCase):
                          {"pressure_pa": 84512, "rssi": -40, "packet": 12})
         self.assertIsNone(yellowstone_board.parse_ground_row("lat,lon," + "x," * 22))
         self.assertIsNone(yellowstone_board.parse_ground_row("STATUS,PING_SENT,1,sent,4,timeouts,0"))
+        row28 = row + ["9", "17", "42", "0"]
+        self.assertEqual(yellowstone_board.parse_ground_row(",".join(row28))["pressure_pa"], 84512)
+        self.assertEqual(yellowstone_board.parse_ground_row("STATUS,FOREIGN_PACKET,42,rssi,-50,pa,84000,tx,9"),
+                         {"pressure_pa": 84000, "rssi": -50, "packet": 9})
 
     def test_detect_skips_the_reference(self):
         ref, uut = self.port("/dev/ref", "REF1"), self.port("/dev/uut", "UUT1")

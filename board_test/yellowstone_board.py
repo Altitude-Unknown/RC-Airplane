@@ -24,7 +24,9 @@ TITLE = "YELLOWSTONE"
 PRESSURE_MIN_PA, PRESSURE_MAX_PA = 60000, 108500
 # A packet the reference hears must carry the pressure the board just read.
 PRESSURE_MATCH_PA = 300
-GROUND_CSV_FIELDS = 24  # ground firmware v3 telemetry row (with rssi)
+# Ground telemetry rows: 24 fields (firmware before 2026-12-20) or 28 (adds
+# snr_db, flight_id, tx_count, flags). The fields used here keep their places.
+GROUND_CSV_FIELDS = (24, 28)
 
 CHECKS = [
     ("usb", "Board answers on USB"),
@@ -111,11 +113,23 @@ def crystal_result(clock: str):
 
 
 def parse_ground_row(line: str | None):
-    """A ground telemetry CSV row -> {'pressure_pa', 'rssi', 'packet'}, or None."""
+    """A ground telemetry CSV row -> {'pressure_pa', 'rssi', 'packet'}, or None.
+
+    A board paired with a different flight than the reference (or unpaired)
+    shows up on the reference as
+    STATUS,FOREIGN_PACKET,<flight>,rssi,<r>,pa,<pressure>,tx,<count>, which
+    still proves the radio transmits.
+    """
+    if line and line.startswith("STATUS,FOREIGN_PACKET,"):
+        parts = line.split(",")
+        try:
+            return {"pressure_pa": int(parts[6]), "rssi": int(parts[4]), "packet": int(parts[8])}
+        except (IndexError, ValueError):
+            return None
     if not line or line.startswith(("lat,", "STATUS", "INFO")):
         return None
     parts = line.split(",")
-    if len(parts) != GROUND_CSV_FIELDS:
+    if len(parts) not in GROUND_CSV_FIELDS:
         return None
     try:
         return {"pressure_pa": int(parts[9]), "rssi": int(parts[16]), "packet": int(parts[17])}
@@ -167,6 +181,8 @@ class Bench:
         self.uut = self.ref = None
         self.uut_port = self.ref_port = None
         self.ref_kind = ""
+        self.ref_info: dict = {}
+        self.uut_info: dict = {}
 
     def close(self):
         for dev in (self.uut, self.ref):
@@ -201,9 +217,9 @@ def find_boards(ui: Ui, bench: Bench):
                 others = [p for p in others if p is not ref]
         if ref is not None and (bench.ref_port is None or bench.ref_port.device != ref.device):
             bench.ref_port = ref
-            bench.ref_kind = kinds[ref.device][0] if ref.device in kinds else probe(ref)[0]
+            bench.ref_kind, bench.ref_info = kinds[ref.device] if ref.device in kinds else probe(ref)
         elif ref is None:
-            bench.ref_port, bench.ref_kind = None, ""
+            bench.ref_port, bench.ref_kind, bench.ref_info = None, "", {}
 
         if others:
             port = others[0]
@@ -290,6 +306,7 @@ def _run(ui: Ui, bench: Bench):
 
     bench.uut = devices.LineDevice(port.device)
     info = bench.cmd("INFO", "INFO")
+    bench.uut_info = info
     ui.set("firmware", PASS, info.get("fw", "airborne"))
     ui.set("crystal", *crystal_result(info.get("clock", "")))
 
@@ -341,10 +358,26 @@ def run_radio(ui: Ui, bench: Bench, st: dict):
         ui.set("lora_rx", SKIP, "reference port busy", fix)
         return
 
+    # Firmware from 2026-12-20 (INFO shows flight=) uses the 500 kHz Part 15
+    # radio setting; older firmware uses 125 kHz. The two can't hear each other.
+    uut_new = "flight" in bench.uut_info
+    ref_new = "flight" in bench.ref_info
+    if uut_new != ref_new:
+        older = "reference" if uut_new else "board under test"
+        fix = [f"Flash the {older} with YELLOWSTONE firmware from 2026-12-20 or newer: "
+               "both boards must use the same radio settings."]
+        ui.set("lora_tx", SKIP, f"the {older} runs firmware with the old radio settings", fix)
+        ui.set("lora_rx", SKIP, f"the {older} runs firmware with the old radio settings", fix)
+        return
+
     running = bench.cmd("STATUS", "STATUS").get("running") == "1"
     if not running:
-        ui.set("lora_tx", SKIP, "the board doesn't transmit without its GPS", [
-            "Fix the GPS first; the airborne firmware only sends telemetry with a GPS."])
+        if uut_new:
+            ui.set("lora_tx", SKIP, "the board's radio isn't running", [
+                "Check the RFM95 joints: the firmware retries the radio every 10 s."])
+        else:
+            ui.set("lora_tx", SKIP, "the board doesn't transmit without its GPS", [
+                "Fix the GPS first; this airborne firmware only sends telemetry with a GPS."])
     else:
         run_transmit(ui, bench, _int(st.get("pa")) if st.get("baro") == "OK" else None)
 

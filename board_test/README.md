@@ -83,6 +83,13 @@ lone ground board, it saves that board's USB serial number in
 the reference doesn't start a test, but any other YELLOWSTONE does. Close the
 Ground Station app first, because it holds the reference's port.
 
+Firmware from 2026-12-20 on uses a new radio setting (500 kHz, for FCC Part 15)
+that older firmware can't hear. If the board and the reference run firmware
+from either side of that date, the radio checks are skipped and the app says
+which one to update. A board paired with another flight still passes: the
+reference reports its packets as `STATUS,FOREIGN_PACKET` with the pressure, and
+`PING` works between any two boards.
+
 | Check | How |
 | --- | --- |
 | Board answers on USB | `INFO`. A board in its bootloader is asked to start its firmware; if it never comes up, the firmware is waiting for the 32.768 kHz crystal |
