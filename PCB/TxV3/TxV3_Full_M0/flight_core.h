@@ -13,6 +13,9 @@
   • ESC Calibration: Power up throttle high + hold D5/aileron-right trim → LED 3x flash → solid → sends throttle immediately.
   • Bind Mode: Hold D9 LOW on boot → LED slow blink → sends BindPacket repeatedly.
   • Config Mode (GUI): Hold BOTH D9 + D5 LOW on boot → LED slow blink, USB answers PING/READ/WRITE.
+  • Buddy link fault: ESP32 silent for 3 s at boot → three falling beeps, LED on with two
+    quick blinks off every 2 s, flies solo without the buddy box (a radio last set as
+    Student stays silent instead).
   • Setup Mode: Hold BOTH rudder trims on boot → OLED setup menu, no LoRa transmit.
 
   BIG PICTURE FOR BEGINNERS
@@ -48,7 +51,8 @@ BindTrimSave::Button bindTrimSave;
 bool bindTrimSaveWasPulsing = false;
 
 #ifdef TXV3_BUDDY_BUILD
-void txv3BuddyBegin();
+bool txv3BuddyBegin(uint32_t timeoutMs);
+bool txv3BuddyLinkFault();
 void txv3BuddyService();
 bool txv3BuddyIsStudent();
 bool txv3BuddyIsUnconfigured();
@@ -64,7 +68,7 @@ bool txv3BuddySelectChannels(uint16_t &rud, uint16_t &ail, uint16_t &ele, uint16
 // ---------------- LED Modes ----------------
 // The transmitter has one built-in LED. Instead of scattering raw blink timings
 // through the code, we use these names and let driveBlink() do the actual work.
-enum LedMode : uint8_t { LED_SOLID, LED_FAST, LED_SLOW };
+enum LedMode : uint8_t { LED_SOLID, LED_FAST, LED_SLOW, LED_LINK_FAULT };
 
 // ---------------- LoRa Pins ----------------
 // These are the wires between the Feather M0 and the RFM95 radio module.
@@ -171,6 +175,29 @@ bool radioFailLedOn(uint32_t now) {
   return t < 150 || (t >= 300 && t < 450);
 }
 
+// Buddy-box link fault: the ESP32 did not answer at power-up (broken M0-ESP32
+// UART, or no ESP32 firmware). The radio still flies solo, but the buddy box,
+// student role and Bluetooth simulator link are unavailable.
+//   LED: on, with two quick blinks off every 2 s (the flight LED is otherwise
+//        solid, and the radio-fail pattern is mostly off, so neither matches).
+//   Buzzer: three falling low notes at power-up.
+// A radio last set as a Student does not transmit at all (it could be sharing
+// a bind code with the instructor's aircraft): it repeats the beeps every 10 s.
+const BeepStep LINK_FAULT_PATTERN[] = {
+  {1800, 220, 90},
+  {1300, 220, 90},
+  {900, 420, 0},
+};
+const uint32_t LINK_FAULT_STUDENT_REPEAT_MS = 10000;
+// linkFault: the ESP32 did not answer at power-up. linkFaultStudent: and the
+// last role it reported was Student, so this radio stays off the air.
+bool linkFault=false, linkFaultStudent=false;
+uint32_t linkFaultBeepMs=0;
+bool linkFaultLedOn(uint32_t now) {
+  const uint32_t t = now % 2000;
+  return !(t < 120 || (t >= 240 && t < 360));
+}
+
 // ---------------- OLED Setup Menu -----------------
 // OLED setup mode is deliberately separate from flight mode. In setup mode the
 // transmitter does not start LoRa and does not send packets, so menu work cannot
@@ -240,6 +267,34 @@ static inline void loadBind() {
 #endif
   g_bind.magic = 0; g_bind.bindCode = 0;
 }
+#ifdef TXV3_BUDDY_BUILD
+// ---------------- Last ESP32 role (for a link fault) --------------
+// The ESP32 holds the real role. The M0 keeps a copy of the last role it was
+// told, so that if the link later fails it knows whether it is a Student radio
+// (which must not transmit). Written only when the role changes.
+struct __attribute__((packed)) RoleStore {
+  uint32_t magic; uint8_t role; uint8_t _pad[3];
+};
+#define ROLE_MAGIC 0x524F4C45UL  // 'ROLE'
+#if HAVE_FLASH
+  FlashStorage(ROLE_STORE, RoleStore);
+#endif
+static inline uint8_t loadLastRole() {
+#if HAVE_FLASH
+  RoleStore v; ROLE_STORE.read(v);
+  if (v.magic == ROLE_MAGIC) return v.role;
+#endif
+  return TXV3_UNKNOWN;
+}
+static inline void saveLastRole(uint8_t role) {
+#if HAVE_FLASH
+  if (loadLastRole() == role) return;   // spare the flash
+  RoleStore v = {ROLE_MAGIC, role, {0, 0, 0}};
+  ROLE_STORE.write(v);
+#endif
+}
+#endif
+
 static inline uint16_t generateBindCode() {
   randomSeed(analogRead(PIN_THR) ^ analogRead(PIN_AIL) ^ micros());
   uint16_t c = (uint16_t)random(1, 65535);
@@ -265,6 +320,7 @@ void driveBlink(LedMode m){
   // when needed. That keeps the main control loop moving quickly.
   static bool on=false; uint32_t now=millis();
   if(m==LED_SOLID){ if(!on){digitalWrite(LED_BUILTIN,HIGH);on=true;} return; }
+  if(m==LED_LINK_FAULT){ bool want=linkFaultLedOn(now); if(want!=on){digitalWrite(LED_BUILTIN,want?HIGH:LOW);on=want;} return; }
   uint32_t period=(m==LED_SLOW)?1200:200;
   bool shouldOn=((now%period)<(period/2));
   if(shouldOn!=on){digitalWrite(LED_BUILTIN,shouldOn?HIGH:LOW);on=shouldOn;}
@@ -390,8 +446,9 @@ static void runBoardSelfTest() {
   Serial.print(" storage="); Serial.print(TXCF::storageName());
 #ifdef TXV3_BUDDY_BUILD
   Serial.print(" esp_role=");
-  Serial.println(txv3Role == TXV3_MASTER ? "MASTER" : (txv3Role == TXV3_STUDENT ? "STUDENT" :
-                 (txv3Role == TXV3_UNCONFIGURED ? "UNCONFIGURED" : "NONE")));
+  Serial.print(txv3Role == TXV3_MASTER ? "MASTER" : (txv3Role == TXV3_STUDENT ? "STUDENT" :
+               (txv3Role == TXV3_UNCONFIGURED ? "UNCONFIGURED" : "NONE")));
+  Serial.println(linkFault ? " buddy_link=FAULT" : " buddy_link=OK");
 #else
   Serial.println(" esp_role=NONE");
 #endif
@@ -429,7 +486,8 @@ static void processConfigLine(const String &line) {
     Serial.print(TXCF::storageName());
     Serial.print("\",\"proto\":\"1.1\",\"role\":\"TX\",\"button_channels\":true,\"mode_rates\":true,\"quad_models\":true,\"buzzer_test\":true,\"board_test\":1,\"radio_role\":\"");
 #ifdef TXV3_BUDDY_BUILD
-    Serial.print(txv3BuddyIsStudent() ? "STUDENT" : (txv3Role == TXV3_MASTER ? "MASTER" : "UNCONFIGURED"));
+    Serial.print(linkFault ? "NONE" : (txv3BuddyIsStudent() ? "STUDENT" : (txv3Role == TXV3_MASTER ? "MASTER" : "UNCONFIGURED")));
+    Serial.print(linkFault ? "\",\"buddy_link\":\"fault" : "\",\"buddy_link\":\"ok");
 #else
     Serial.print("MASTER");
 #endif
@@ -921,8 +979,15 @@ void setup() {
     // Report the safe USB-only mode without waiting for an ESP role reply.
     // Simulator mode must remain usable even if the ESP is absent.
     txv3BuddyModeOnlyBegin("SIMULATOR");
+  } else if (txv3BuddyBegin(3000)) {
+    saveLastRole(txv3Role);
   } else {
-    txv3BuddyBegin();
+    // No answer from the ESP32. Fly solo (as a Master without the buddy box)
+    // unless this radio was last a Student, which stays silent.
+    linkFault = true;
+    linkFaultStudent = (loadLastRole() == TXV3_STUDENT);
+    linkFaultBeepMs = millis();
+    startBuzzerPattern(LINK_FAULT_PATTERN, sizeof(LINK_FAULT_PATTERN) / sizeof(LINK_FAULT_PATTERN[0]), linkFaultBeepMs);
   }
   // An erased/new ESP has no role in NVS. Treat that as a completed handshake
   // and force the M0 into safe Config Mode instead of waiting forever or
@@ -932,7 +997,7 @@ void setup() {
     bindMode=false;
     escOverride=false;
   }
-  if (!simulatorMode && txv3BuddyIsStudent()) { bindMode=false; escOverride=false; }
+  if (!simulatorMode && (txv3BuddyIsStudent() || linkFaultStudent)) { bindMode=false; escOverride=false; }
   if (!simulatorMode) txv3BuddySetMode(configMode ? "CONFIG" : (setupMode ? "SETUP" : (bindMode ? "BIND" : "FLIGHT")));
 #endif
 
@@ -973,7 +1038,7 @@ void setup() {
   // blinking forever is safer than pretending the transmitter is working.
   bool enableLoRa = true;
 #ifdef TXV3_BUDDY_BUILD
-  enableLoRa = !simulatorMode && !txv3BuddyIsStudent();
+  enableLoRa = !simulatorMode && !txv3BuddyIsStudent() && !linkFaultStudent;
 #endif
   if (enableLoRa) {
     pinMode(RFM95_RST,OUTPUT);
@@ -1108,6 +1173,20 @@ void loop() {
     delay(100);
     return;
   }
+
+#ifdef TXV3_BUDDY_BUILD
+  // A Student radio whose ESP32 link is down cannot reach the instructor and
+  // must not transmit on its own. Show the fault and send nothing.
+  if (linkFaultStudent) {
+    driveBlink(LED_LINK_FAULT);
+    if (loopNow - linkFaultBeepMs >= LINK_FAULT_STUDENT_REPEAT_MS) {
+      linkFaultBeepMs = loopNow;
+      startBuzzerPattern(LINK_FAULT_PATTERN, sizeof(LINK_FAULT_PATTERN) / sizeof(LINK_FAULT_PATTERN[0]), loopNow);
+    }
+    delay(10);
+    return;
+  }
+#endif
 
   // Read sticks
   // analogRead() samples the physical gimbals. These raw values are still just
@@ -1324,6 +1403,6 @@ void loop() {
     Serial.println();
   }
 
-  driveBlink(LED_SOLID);
+  driveBlink(linkFault ? LED_LINK_FAULT : LED_SOLID);
   delay(TX_LOOP_DELAY_MS);
 }
