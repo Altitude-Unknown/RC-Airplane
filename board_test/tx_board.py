@@ -419,6 +419,13 @@ def set_esp_link(ui: Ui, role: str):
     elif role == "UNCONFIGURED":
         ui.set("esp_link", WARN, "ESP32 answered, but no role is set", [
             "Set the transmitter to Master or Student in the RC Configurator."])
+    elif role == "NONE":
+        # Firmware with the start-up timeout: the ESP32 never answered, so the
+        # radio flies solo (three falling beeps, LED blinking off twice every 2 s).
+        ui.set("esp_link", FAIL, "the ESP32 did not answer at power-up (buddy link fault)", [
+            "The transmitter still flies, but without the buddy box.",
+            "Check the M0-ESP32 UART: M0 pin 37 (PB22, TX) to ESP32 GPIO20, and M0 pin 38 (PB23, RX) "
+            "to ESP32 GPIO21. Also check that the ESP32 has firmware."])
     else:
         ui.set("esp_link", FAIL, f"ESP32 role unknown ({role})", [
             "Check the M0-ESP32 UART joints (PB22/PB23) and that the ESP32 has firmware."])

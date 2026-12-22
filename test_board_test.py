@@ -289,6 +289,15 @@ class TxRunTests(unittest.TestCase):
         self.assertEqual(r["speaker"].status, FAIL)
 
 
+    def test_buddy_link_fault(self):
+        ui = self.run_tx(FakeTxM0(role="NONE"),
+                         {"Display": "Yes", "Speaker": "Yes", "Radio transmit": "Skip",
+                          "Buttons": lambda: time.sleep(3) or "Done"})
+        r = {c.id: c for c in ui.results()}
+        self.assertEqual(r["esp_link"].status, FAIL)
+        self.assertIn("buddy link fault", r["esp_link"].detail)
+        self.assertIn("PB22", r["esp_link"].fixes[1])
+
     def test_selftest_without_reply_uses_info(self):
         with mock.patch.object(tx_board, "SELFTEST_TIMEOUT", 0.3):
             ui = self.run_tx(FakeTxM0(selftest=False, role="UNCONFIGURED"),

@@ -23,6 +23,8 @@ struct __attribute__((packed)) TxV3StudentPacket {
 struct TxV3Channels { uint16_t rud,ail,ele,thr; uint8_t aux; };
 
 static TxV3Role txv3Role=TXV3_UNKNOWN;
+// Set when the ESP32 did not answer at power-up; the radio then flies solo.
+static bool txv3LinkFault=false;
 static TxV3Channels txv3Student{1500,1500,1500,1000,0};
 static TxV3Channels txv3Master{1500,1500,1500,1000,0};
 static TxV3Channels txv3MasterAtGrant{1500,1500,1500,1000,0};
@@ -90,12 +92,19 @@ static void txv3BinaryByte(uint8_t b){
   txv3Student={p.rudder,p.aileron,p.elevator,p.throttle,p.auxFlags};txv3StudentReceivedMs=millis();txv3StudentFresh=true;
 }
 static void txv3ReadUart(){
-  int v;while((v=txv3Read())>=0){if(txv3Role!=TXV3_UNKNOWN){txv3BinaryByte(v);continue;}char c=(char)v;if(c=='\r')continue;if(c=='\n'){if(txv3LineLength)txv3RoleLine();}else if(txv3LineLength<sizeof(txv3Line)-1)txv3Line[txv3LineLength++]=c;else txv3LineLength=0;}
+  int v;while((v=txv3Read())>=0){if(txv3LinkFault)continue;if(txv3Role!=TXV3_UNKNOWN){txv3BinaryByte(v);continue;}char c=(char)v;if(c=='\r')continue;if(c=='\n'){if(txv3LineLength)txv3RoleLine();}else if(txv3LineLength<sizeof(txv3Line)-1)txv3Line[txv3LineLength++]=c;else txv3LineLength=0;}
 }
-void txv3BuddyBegin(){
-  pinMode(TXV3_TRAINER_PIN,INPUT_PULLUP);txv3UartBegin();uint32_t query=0;
-  while(txv3Role==TXV3_UNKNOWN){uint32_t now=millis();if(now-query>=100){query=now;txv3Write("ROLE?\n");}txv3ReadUart();delay(1);}txv3Write("READY\n");
+// Ask the ESP32 for its role. Returns false if it never answers (a broken
+// M0-ESP32 UART, or an ESP32 with no firmware). The transmitter must still fly
+// in that case: the caller treats it as a solo radio with no buddy box and
+// shows the link-fault indicator. Once it has given up, later bytes from the
+// ESP32 are ignored, so a role can never switch in mid-flight.
+bool txv3BuddyBegin(uint32_t timeoutMs){
+  pinMode(TXV3_TRAINER_PIN,INPUT_PULLUP);txv3UartBegin();uint32_t query=0,start=millis();
+  while(txv3Role==TXV3_UNKNOWN){uint32_t now=millis();if(now-start>=timeoutMs){txv3LinkFault=true;return false;}if(query==0||now-query>=100){query=now;txv3Write("ROLE?\n");}txv3ReadUart();delay(1);}
+  txv3Write("READY\n");return true;
 }
+bool txv3BuddyLinkFault(){return txv3LinkFault;}
 void txv3BuddyModeOnlyBegin(const char *mode){
   pinMode(TXV3_TRAINER_PIN,INPUT_PULLUP);txv3UartBegin();txv3Mode=mode;char out[32];snprintf(out,sizeof(out),"MODE %s\n",txv3Mode);txv3Write(out);txv3LastModeHeartbeatMs=millis();
 }

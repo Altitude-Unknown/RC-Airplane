@@ -143,6 +143,28 @@ int main() {
   assert(edges == 10 && onMs == 1500);
   assert(radioFailLedOn(0) && !radioFailLedOn(200) && radioFailLedOn(350));
   assert(!radioFailLedOn(500) && !radioFailLedOn(1399) && radioFailLedOn(1400));
+
+  // Buddy link fault: three falling notes (1.8, 1.3, 0.9 kHz) at power-up,
+  // repeated every 10 s only on a silent Student radio.
+  const uint8_t faultCount = sizeof(LINK_FAULT_PATTERN) / sizeof(LINK_FAULT_PATTERN[0]);
+  reset(); clockMs = 1000;
+  startBuzzerPattern(LINK_FAULT_PATTERN, faultCount, clockMs);
+  for (uint32_t t = 1010; t <= 2500; t += 10) { clockMs = t; updateBuzzer(t); }
+  assert(!buzzerActive() && tones.size() == 3);
+  assert(tones[0].hz == 1800 && tones[1].hz == 1300 && tones[2].hz == 900);
+  assert(LINK_FAULT_STUDENT_REPEAT_MS == 10000);
+
+  // Its LED is mostly on with two 120 ms blinks off every 2 s, so it matches
+  // neither the solid flight LED nor the mostly-off radio-fail flashes.
+  int offEdges = 0; bool wasOn = true; uint32_t offMs = 0;
+  for (uint32_t t = 0; t < 8000; t++) {
+    const bool on = linkFaultLedOn(t);
+    if (!on && wasOn) offEdges++;
+    if (!on) offMs++;
+    wasOn = on;
+  }
+  assert(offEdges == 8 && offMs == 960);
+  assert(!linkFaultLedOn(0) && linkFaultLedOn(180) && !linkFaultLedOn(300) && linkFaultLedOn(1999));
 }
 '''
         with tempfile.TemporaryDirectory() as directory:
