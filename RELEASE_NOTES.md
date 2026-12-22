@@ -1,22 +1,19 @@
-Quad flight controller firmware, installed from the apps.
+Mission table fix, and the ASCEND Board Test for YELLOWSTONE.
 
-- **Quad firmware in every release.** The release now carries ArduCopter
-  firmware for the ASCEND flight controller (board ASCENDFCQuad, git 87d03f82)
-  next to the airplane firmware. It is bench-tested but has not flown yet.
-- **Firmware Update:** choose **Flight controller — quadcopter (ArduCopter)**
-  to install the latest quad firmware, or **Flight controller — airplane
-  (ArduPlane)** for the airplane. Updating keeps a board's parameters;
-  changing a board between airplane and quad erases them, and the app says so
-  before it starts. ASCEND Flight Control also names the vehicle the connected
-  board runs.
-- **Quad tab → Firmware** (ASCEND Flight Control) explains the steps and opens
-  the quad firmware update.
+- **ASCEND Flight Control:** the mission table's **Alt** and **Speed**
+  column headings now show the units (for example "Alt m" or "Alt ft") as soon as the
+  app starts. Before, they showed "Alt {alt}" and "Speed {speed}" until the
+  Units preference was changed.
+- **ASCEND Board Test:** new YELLOWSTONE test for the airborne and ground
+  boards. It works with the December 2026 YELLOWSTONE firmware and the older
+  firmware, and says so when the two boards run different radio settings
+  instead of reporting a radio failure.
 
-Configurators older than this release only ever install the airplane firmware.
+The RC Configurator and the transmitter, receiver and flight controller
+firmware are unchanged.
 
-Previous release (2026.12.12.1): Quad models in the RC Configurator and the
-transmitter, and the Quad tab in ASCEND Flight Control (motor test, ESC
-calibration, motor spin, Quad Settings).
+Previous release (2026.12.13.1): quad firmware (ArduCopter) for the ASCEND
+flight controller, installed from **Firmware Update**.
 
 ASCEND Flight Control is a **beta**: back up your settings (**Aircraft
 Settings → Save Backup…**) before changing anything.
